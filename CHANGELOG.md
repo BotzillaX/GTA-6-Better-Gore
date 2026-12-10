@@ -7,6 +7,13 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.9.1] - 10.12.2026
+
+### Geändert
+
+- `explosion_ganze_glieder` Standard 0: Der Versuch aus v0.9.0 (nur Oberschenkel/Oberarm) brachte im Test keine ganzen
+  Glieder; zurück auf den Knochen-Mix aus v0.7/v0.8.
+
 ## [0.9.0] - 10.12.2026
 
 ### Hinzugefügt

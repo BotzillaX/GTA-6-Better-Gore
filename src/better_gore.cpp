@@ -101,7 +101,7 @@ struct Settings {
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
     bool openTopGun = false;    // obergrenze_offen_kugeln: same for gun tables
     bool blastLimbs = true;     // explosion_glieder: blasts that miss the body hit an arm/leg instead of the body root
-    bool wholeLimbs = true;     // explosion_ganze_glieder: only thigh / upper arm (whole limb) instead of calf / forearm too
+    bool wholeLimbs = false;    // explosion_ganze_glieder: only thigh / upper arm (whole limb) instead of calf / forearm too
     bool limbLab = false;       // messung_glieder: log the limb counters of peds nearby (lab v0.6, needs log=1)
 };
 Settings g_set;
@@ -149,7 +149,7 @@ void ReadIni(const std::string& path) {
              "# 0 = wie im Originalspiel\n"
              "explosion_glieder=1\n"
              "# explosion_ganze_glieder=1: nur Oberschenkel/Oberarm (ganzes Glied ab), 0 = auch Unterschenkel/Unterarm\n"
-             "explosion_ganze_glieder=1\n"
+             "explosion_ganze_glieder=0\n"
              "# messung_glieder=1: Glied-Zaehler der NPCs im Umkreis ins shvi.log (Labor, braucht log=1)\n"
              "messung_glieder=0\n";
         return;

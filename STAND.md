@@ -1,8 +1,8 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.6.0 – Leichen-Sperre aus (bestätigt v0.4), Gore-Tabellen Explosion x4 + offene Obergrenze (v0.5.2,
-  bei Granaten bisher ohne sichtbare Wirkung), Labor-Messung der Glied-Zähler (`messung_glieder=1`)
+- **Version:** 0.9.1 – Leichen-Sperre aus (bestätigt), Explosionen treffen Arm/Bein-Knochen (Kevin: gut), Explosions-
+  tabellen Reichweite ×3 / Chance ×2 / Zuwachs ×8, Fahrzeug-Würfel ×3. Labor-Messung aus.
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
@@ -41,6 +41,13 @@ Kevin merkt sich je Schritt grob: was ging ab (Bein/Arm/Hand/nichts).
   Anfahren 40–90 km/h weiter nie (7 Tode 2335D2E1). Granate „ganze Glieder“: kein sichtbarer Unterschied.
   → 2. wirkungsloser Fahrzeug-Fix: angehalten. Offen: welche Bedingung den Würfel beim Anfahren gar nicht rollen lässt
   (dil-Bedingung 0x1426D8247, 0x1426DFFE0: info+0x1F8 > 1, info+0x230 Bit 0x10, 0x1450F21C0(ped)).
+
+- Revalidierung 22:40 (Logs v0.7–v0.9 nachgezählt): Auch mit Knochen-Tausch stieg bei Explosionen **nur Zähler 4**,
+  nie 0–3. Der Tausch ändert also nur, WELCHES Teil abgeht (E+0x50), nicht den Zähler (H+0x48 bleibt „kein Teil“).
+  Zähler 4 liegt nach dem 1. Treffer über 100 → Wahrscheinlichkeit 1,0 → das Knochen-Teil geht ab [Vermutung zur
+  Kette; Kevins Beobachtung v0.7/v0.8 „gut“ ist der Beleg für die Wirkung]. v0.9 nur Oberschenkel/Oberarm: Kevin „nein“
+  → v0.9.1 zurück auf den Mix (Standard `explosion_ganze_glieder=0`).
+- Offen Fahrzeug: Anfahren 40–90 km/h löst den Würfel nicht aus; Ursache erst lesen (keine weiteren Rateversuche).
 
 ## Verlauf der Labortests (10.12.2026)
 - v0.1 (20:05–20:13): 58 Schüsse, 31 Tode, 0 Leichen-Treffer über die Schadensspur.
