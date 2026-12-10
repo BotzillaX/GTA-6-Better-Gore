@@ -7,6 +7,18 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.4.0] - 10.12.2026
+
+### Geändert
+
+- Neu aufgebaut: Der Mod hebt die 10-s-Leichensperre des Spiels auf (ini `leichen_fenster_s`, -1 = keine Grenze,
+  10 = Original). Fundstelle per Signatur, Wert vor dem Schreiben geprüft, beim Entladen zurückgesetzt.
+- Messung schlank (ini `log`): Tode, Schüsse auf Leichen mit Zeit seit Tod, Bilanz.
+
+### Entfernt
+
+- EXPLODE_PED_HEAD, Kamerastrahl, Schadensspur- und hp-Messung (in v0.1–v0.3 als wirkungslos belegt).
+
 ## [0.3.0] - 10.12.2026 (Labor)
 
 ### Hinzugefügt

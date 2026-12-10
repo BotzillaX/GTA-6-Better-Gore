@@ -1,40 +1,36 @@
 # Stand: Better Gore
 
-- **Status:** in-arbeit (Labor)
-- **Version:** 0.3.0 (Gegenprobe EXPLODE_PED_HEAD an Lebenden)
-
-Test v0.2 (20:17–20:20): Radfahrer tot 20:19:16, erster Schuss auf Leiche nach 4,8 s → Hand ab (Kevin), Mod-Aufruf
-EXPLODE_PED_HEAD ohne sichtbare Wirkung; 4 weitere Schüsse bis 28 s → nichts. Zielen erkannte 5/5, Kamerastrahl lag 2–3 m
-daneben. kann_schaden=1, hp=0 unverändert. Knochen 31086 liefert Körpermitte (gilt in VI nicht).
+- **Status:** in-arbeit
+- **Version:** 0.4.0 – Leichen-Sperre (10 s nach dem Tod) im Spielcode auf ini-Wert, Standard: keine Grenze
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
-## Nächster Test (v0.2.0)
+## Wie es funktioniert
+Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-Byte-Wert (`cmp eax, 10000` in 0x1433AB0B0)
+wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
+zurück. Danach keine Kosten pro Bild (Messung nur mit log=1).
 
-Was wird getestet: Erkennt der Mod Schüsse auf Leichen über den Kamerastrahl, und platzt der Kopf mit EXPLODE_PED_HEAD?
-Schaltet das Spiel bei Leichen den Schaden ab (kann_schaden), und bewegt sich ihr Leben noch (hp)?
+## Nächster Test (v0.4.0)
 
-| Prüfpunkt | Erwartete Log-Zeile | Gefunden (Anzahl) | Kevin gesehen | Ja/Nein |
+| Prüfpunkt | Erwartete Log-Zeile | Gefunden | Kevin gesehen | Ja/Nein |
 |---|---|---|---|---|
-| Mod geladen | `better-gore: geladen v0.2.0` | | – | |
-| Natives da | `gestartet ... kamera=1 zielen=1 kann_schaden=1 knochen_pos=1` | | – | |
-| Schuss auf Leiche erkannt | `schuss auf leiche ... -> kopf_platzen=aufgerufen` | | Kopf weg? | |
-| Leichen-Schaden | `tod ... kann_schaden=` / `leiche zustand` | | – | |
+| Mod geladen | `better-gore: geladen v0.4.0` | | – | |
+| Patch gesetzt | `leichen-fenster: larp-image-...+0x... 10000 ms -> 2147483647 ms, gelesen 2147483647` | | – | |
+| Leiche nach >10 s | `schuss auf leiche ... tot_seit=20.0s ... (ohne mod gesperrt)` | | Teil ab? | |
+| Leistung | – | | Ruckler bei vielen Leichen? | |
 
-## Letzter Test
-
-- **Datum:** 10.12.2026 20:05–20:13 (v0.1.0)
-- **Stand:** Spiel 1.0.2.1, larp cnf10, ScriptHook VI bfb9a3e
-- **Ergebnis:** 58 Schüsse, 31 Tode, **0 Leichen-Treffer** (weder Spieler noch Ped noch Objekt). Die Schadensspur einer
-  Leiche ändert sich nie, deshalb wurde EXPLODE_PED_HEAD nie aufgerufen. Häufigster Knochen beim Tod: -230541489.
+## Verlauf der Labortests (10.12.2026)
+- v0.1 (20:05–20:13): 58 Schüsse, 31 Tode, 0 Leichen-Treffer über die Schadensspur.
+- v0.2 (20:17–20:20): Zielen erkennt 5/5 Schüsse auf Leichen; Hand ab bei 4,8 s, danach nichts. EXPLODE_PED_HEAD ohne Wirkung.
+- v0.3 (20:26–20:28): EXPLODE_PED_HEAD an Lebenden: ~100 Schaden, kein Gore → verworfen.
+- Kontrolle (20:38–20:41): Polizist: Beine ab bei 0,3 s / 4,3 s nach Tod, Hände bei 24,8 s / 28,3 s nicht → 10-s-Regel.
 
 ## Offene Punkte
-
-- Kopf-Knochen-ID in GTA VI (31086 aus GTA V ist [Vermutung]).
-- Gliedmaßen und Granaten: erst nach dem Kopf.
+- Granaten/andere Waffen: Zufallswurf + Schwellen-Tunables 0xBC5858FB / 0xBD9934FF (Standard 100) – erst nach v0.4-Test.
+- Messung erkennt nicht jeden Schuss auf Leichen (Zielen-Native), nur Anhaltspunkt.
 
 ## Nächster Schritt
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.2.0 testen: Leichen mit Schrotflinte (Kopf und Körper), Granate auf Leiche | Kevin | 1 |
-| Log auswerten: strahl_kopf/kann_schaden/hp | Claude | 2 |
+| v0.4.0 testen: Leichen nach >10 s beschießen (Schrotflinte + andere Waffe), auf Ruckler achten | Kevin | 1 |
+| Log auswerten: Patch-Zeile, tot_seit je Schuss | Claude | 2 |
