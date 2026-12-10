@@ -18,6 +18,12 @@ zurück. Danach keine Kosten pro Bild (Messung nur mit log=1).
 | Leiche nach >10 s | `schuss auf leiche ... tot_seit=20.0s ... (ohne mod gesperrt)` | | Teil ab? | |
 | Leistung | – | | Ruckler bei vielen Leichen? | |
 
+## Letzter Test v0.4.0 (10.12.2026 20:47–20:55) – BESTÄTIGT
+- Patch-Zeile: `larp-image-b99f876b74d4a77f.dll+0x33AB0EF (build 1794606036) 10000 ms -> 2147483647 ms, gelesen 2147483647`.
+- Schüsse auf Leichen nach 18–246 s (6 im Log, alle „ohne mod gesperrt“). Kevin: auch nach 40 s gehen Teile ab.
+- Granate auf schon zerlegte Leiche: 1. und 2. ohne sichtbare Änderung, 3. riss viel mehr vom Bein weg (Knochen sichtbar).
+  [Vermutung] Schadenszähler je Glied erreicht erst nach 3 Granaten die Schwelle 100. Nächstes Ziel: Explosionen ~4x mehr Gore.
+
 ## Verlauf der Labortests (10.12.2026)
 - v0.1 (20:05–20:13): 58 Schüsse, 31 Tode, 0 Leichen-Treffer über die Schadensspur.
 - v0.2 (20:17–20:20): Zielen erkennt 5/5 Schüsse auf Leichen; Hand ab bei 4,8 s, danach nichts. EXPLODE_PED_HEAD ohne Wirkung.

@@ -31,3 +31,99 @@ die Waffe den Zufallswurf verlor (keine Schrotflinte) – offen.
 
 ## Nächster Beleg
 Schrotflinte auf Leichen: Treffer unter 10 s nach dem Tod vs. über 10 s (Mod loggt tot_seit + Waffe je Schuss).
+
+## Explosionen / Schwellen (10.12.2026, zweite Lesung, capstone + pefile, Wegwerf-Skript gelöscht)
+
+### Belegt (im Code gesehen)
+- Schadensereignis E = 1. Argument von 0x1426D7BA0 (kommt aus 0x141C06840, dort xmm6 = [E+0x40]).
+  E+0x40 float = Schaden, E+0x64 = Angreifer, E+0x78 / E+0x7C = Waffen-Hashes, E+0x48 = getroffene Komponente.
+- Zähler-Erhöhung 0x1426D871E–0x1426D8761 (nur wenn Glied ≠ −1 und C ≠ 0):
+  `W = 0x1452F7100([E+0x78],[E+0x7C])` (Waffen-Info) → `eax = W ? 0x1417AB9F0([W+0x68], Schaden) : 0`
+  → `add eax,[C+i*4+0x118]; mov [C+i*4+0x118],eax` (int32).
+  0x1417AB9F0: Tabelle `[[W+0x68]+0x10]`, Anzahl +0x1C, Zeiger +0x20, Einträge je 12 Byte
+  {float Schadensgrenze, float Wahrscheinlichkeit, int Zählerzuwachs}; erster Eintrag mit Grenze > Schaden gewinnt.
+  → Zuwachs ist **nicht** der Rohschaden, sondern ein Stufenwert aus den Waffendaten (Speicher, nicht exe).
+  Kein eigener Explosions-Zweig: Kugel und Explosion laufen durch denselben Code, Unterschied nur über die Waffen-Tabelle.
+- 0x141ACEE60 (Wahrscheinlichkeit) liest **dieselbe** Tabelle (Feld +4) über 0x141700FE0: zuerst Angreifer-Override
+  (C(Angreifer)+0x110 → +0x44 → 0x1432ED4E0), sonst `[W+0x68]`. Kein Code-Festwert.
+- Glied i = 0x141A99690(E+0x48), Komponenten-Tags: 0x5EF1D1A8→0, 0x989C16D2→1, 0xB5739701→2, 0x158F9456→3,
+  0x53B8144E→5, sonst 0x9F385242 ? 6 : 4. Also 7 Zähler (C+0x118..0x130), pro Ereignis **nur ein** Glied.
+- Rücksetzen nach Abtrennen: Masken-Bits 3–5→Zähler 0, 6–8→1, 9–11→2, 12–14→3 (Glied 0–3 = vier Gliedmaßen mit je 3 Teilstücken).
+- Schwellen (0x1426D87B2): Glied 5,6 → 0x1477B1670 (Tunable 0xBC5858FB), alle anderen (0–4) → 0x1477B1678 (0xBD9934FF).
+  Vergleich `cmp eax,[rdx]; setae` → Treffer+0xC Bit 0.
+- Typ: **int32** (vcvttss2si aus Tunable-float, Standard float 100,0 bei 0x146159C58 – diese Konstante hat 1278 Leser, nicht anfassen).
+- Geladen nur einmal als MSVC-„magic static“ (0x1455DB8CC/0x1455DB934 = Init_thread_header/footer),
+  Wächter 0x1477B1674 / 0x1477B167C, beide Werte liegen in .data ohne Datei-Inhalt (Start 0).
+  Tunable-Hashes kommen je **nur einmal** in .text vor → kein späteres Neuladen; Laufzeit-Patch nach der Erst-Init bleibt.
+  Patch **vor** der Erst-Init würde überschrieben.
+- Signaturen (in .text eindeutig geprüft):
+  - Lesestelle: `83 C3 FB 48 8D 0D ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 83 FB 02 48 0F 42 D1` (0x1426D87B2);
+    +6 disp → 0x1477B1670 (Ende +10), +13 disp → 0x1477B1678 (Ende +17).
+  - Init B: `B9 FF 34 99 BD E8 ?? ?? ?? ?? C5 FA 2C C0 48 8D 0D ?? ?? ?? ?? 89 05 ?? ?? ?? ??` (0x1426D9D4D);
+    +17 → Wächter 0x1477B167C (Ende +21), +23 → Wert 0x1477B1678 (Ende +27). Init A analog mit `B9 FB 58 58 BC` (0x1426D9D01).
+  - Zähler-Add: `03 84 8A 18 01 00 00 89 84 8A 18 01 00 00` (0x1426D875A).
+- Masken-Kürzung (0x1426D8B9B): 0x1426E0370 wahr (Ped-Flag oder Waffen-Info+0x30→+0x10→+0x16E Bit 0x20) → `&0x…8007` (keine Glieder);
+  sonst 0x1426E03D0 = !0x141700F30 → `&0x924F` (je Glied nur 1. Teilstück); sonst 0x1426E03E0 (Bit 0x40 nicht gesetzt) → `&0xB6DF`
+  (letztes Teilstück weg). 0x141700F30 wahr bei Tabelle+0xC ≠ 0 oder Schadensart (Waffen-Info+0x10→+0x1C) == 7.
+
+### Vermutung
+- Granate: Zuwachs je Explosion ~34–50 → erst der 3. Wurf erreicht 100 (passt zur Beobachtung 10.12.).
+- Ein Explosions-Ereignis trifft je Ped eine Komponente → höchstens ein Glied pro Explosion; darum „höchstens ein Teil“.
+- Glied 5/6 = Kopf/Hals, 4 = Rumpf (aus Rücksetz-Bits und eigener Schwelle geschlossen, Tag-Namen nicht gefunden).
+- Schadensart 7 = Explosion? (GTA-V-Zählung wäre 5) – offen.
+
+### Kleinste Änderung (Vorschlag, Kevin entscheidet)
+- int32 bei 0x1477B1678 (über Lesestelle-Signatur) von 100 auf 25 setzen, **nachdem** Wächter 0x1477B167C ≠ 0 und ≠ −1
+  ist (oder Wert schreiben und Wächter auf 0x80000000 setzen = „schon initialisiert“, belegt durch MSVC-CRT thread_safe_statics).
+  Vorher prüfen: Wert == 100. Rückweg: 100 zurückschreiben.
+- Preis: gilt für **alle** Waffen und lebende wie tote Peds (Kugeln trennen Arme/Beine dann auch ~4× früher). Kopf (0x1477B1670) unverändert.
+- Nur-Explosion wäre: Zählerzuwachs (Feld +8) in der Waffen-Tabelle der Granate im Speicher ×4 – Hash/Tabelle noch nicht belegt.
+- 1–2 Teile pro Granate: mit Schwelle 25 wahrscheinlich 1 Glied beim 1. Wurf; mehr als 1 Glied pro Ereignis gibt der Code nicht her (nur ein Glied je Ereignis).
+
+## Waffen-Gore-Tabellen (Laufzeit) (10.12.2026, dritte Lesung, capstone + pefile, Wegwerf-Skript gelöscht)
+
+### Belegt (im Code gesehen)
+- **0x1452F7100(a, b)** = „Waffen-Variante holen“: `X = 0x1452F7180(b)` = `[0x140081790(b) + 0x28]`; dann in `X+0x110`
+  (Zeiger-Array, Anzahl u16 `X+0x118`) das Element mit `[W+0x20] == a` (0x140540CA0, linear); `a == 0` → erstes Element.
+- **E+0x78..+0x8F** = 24-Byte-Waffen-Kennung `{u32 a (Varianten-Hash), u32 b (Waffen-Hash), 16 Byte Zusatz}`, als Block kopiert
+  in 0x14172B330 (aus Ereignis-Konstruktor 0x141F9DE60, 4. Argument). Beweis für b = joaat("WEAPON_…"): 0x14283BE30 baut
+  `{0, 0x364A29EC}` = joaat("weapon_exhaustion") (Hash-Treffer per Skript). Weitere feste Kennungen: 0x141A10C20 → b=0xCEF2385B,
+  0x140295DE0 → 0x4C9EF866, 0x14033D4D0 → 0x2335D2E1 (Namen unbekannt), jeweils a=0.
+- Drei „Stores“ gleicher Bauart (Kopf: +8 Typ-Hash, +0x14 Anzahl u32, +0x18 Zeiger auf u32-Offsets, +0x20/+0x21 sortiert;
+  Eintrag = `[PoolBase] + Offset`, Offset 0 = leer; Eintrag +0x10 Daten, +0x19 aktiv, +0x1A „neu auflösen“, +0x20 Name-Hash):
+  - Waffen (Typ 0xE3F5F1A0), global **0x14A922FC0**, Schlüssel = Waffen-Hash b; Eintrag+0x28 = X (aufgelöst in 0x1418432D0).
+  - Varianten W (Typ 0x251FF994), global **0x14A922FA0**; X+0x110 wird in 0x141901440 aus diesem Store befüllt.
+  - Gore-Profile (Typ 0xA2D991F8), global **0x1485682A8**, erzeugt 0x145D4CE50, Eintrag registriert 0x141AC68F0 (Größe 0x28).
+  - PoolBase (Zeiger) **0x14AB83EC0**. Alle vier Globale liegen in .data ohne Datei-Inhalt (zur Laufzeit gefüllt).
+- **[W+0x68]** = Eintrag im Gore-Profil-Store, gesetzt in 0x141789ED0: `0x14178A400(&W+0x68, [D+0x88])`, D = [W+0x10]
+  (Variantendaten). Suche **per Hash** → mehrere Varianten können **dasselbe** Profil teilen. Profil-Daten GD = [Eintrag+0x10]:
+  +8 Name-Hash, +0xC Byte (≠0 → alle Teilstücke erlaubt, 0x141700F30), +0x1C Anzahl, +0x20 Zeiger auf 12-Byte-Stufen.
+  Angreifer-Override (0x141700FE0: C(Angreifer)+0x110 → +0x44 Hash → 0x1432ED4E0) zeigt in **denselben** Store.
+- Schadensart = `[[W+0x10]+0x1C]` (Getter 0x1452F70D0, Flag-Bit 2 → fest 2). Vergleiche im Code: 2,3,4,5,6,7,8,9,0xA,0xB,0xC,
+  0xF,0x10,0x11; Gore-Code: `==7` (0x141700F30, volle Teilstücke), `(t & ~2) == 4` (0x1426D9A2F).
+- Neu-Auflösen: Store-Methode (vtable 0x1463E9900, Slot 3 = 0x1432C8590) ruft 0x141789ED0 für jeden Eintrag mit +0x1A=1
+  → W+0x68 wird neu gesetzt (Zeiger), die Stufen-Tabelle selbst wird dabei **nicht** neu geschrieben. Entfernen eines Profils:
+  0x1432C7E70 (per Hash, über vtable 0x1463E45D0). Leser der Tabelle nur 0x1417AB9F0 (Feld +8) und 0x141ACEE60 (Feld +4);
+  keine Prüfsumme dort gesehen.
+- Signaturen (in .text eindeutig, je 1 Treffer):
+  - Waffen-Store: `48 8B 15 ?? ?? ?? ?? 48 85 D2 0F 84 ?? ?? ?? ?? 80 7A 20 01 89 CE` (0x1400817A5, disp +3, Ende +7)
+  - Varianten-Store: `48 8B 05 ?? ?? ?? ?? 85 C9 0F 94 C2 48 85 C0 41 0F 94 C0 41 08 D0` (0x1419019BA, disp +3, Ende +7)
+  - Gore-Store + PoolBase: `48 8B 35 ?? ?? ?? ?? 48 85 F6 74 ?? 48 83 C6 10 8B 56 04 48 85 D2 74 ?? 4C 8B 46 08 4C 8B 0D ?? ?? ?? ??`
+    (0x1432ED4E6; Gore-Store disp +3/Ende +7, PoolBase disp +0x1F/Ende +0x23)
+  - 0x1452F7100: `41 56 56 57 53 48 83 EC 28 89 CB 89 D1 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 89 C6 85 DB`
+  - W+0x68-Auflösung: `8B 90 88 00 00 00 48 8D 4E 68 E8` (0x141789FB2)
+
+### Vermutung
+- Explosion: Kennung kommt aus dem Quell-Objekt (z. B. [obj+0xC8] in 0x141CA4220) → b = Waffe des Geschosses (Granate),
+  nicht WEAPON_EXPLOSION (deren Hash 0x2024F4E8 steht nirgends in .text). Nicht bewiesen, welcher der 17 Aufrufer von
+  0x141F9ED70 Explosionen sind.
+- Schadensart-Nummern (welche = Explosion/Kugel/Nahkampf) nicht belegt; GTA-V-Zählung passt nicht sicher.
+- Tabellen liegen im Heap und sind schreibbar (vor dem Schreiben VirtualQuery prüfen). DLC-Neuladen legt evtl. neue GD an → Änderung weg.
+
+### Empfehlung (Kevin entscheidet)
+- Aufzählen: Gore-Store direkt durchlaufen (jede Tabelle genau einmal = von selbst entdoppelt). Zuordnung Waffe→Profil:
+  Waffen-Store (Hash b) → X → alle W in X+0x110 → [W+0x68]; Profil mit Waffen gemischter Klassen → nicht skalieren oder melden.
+- Klassifizieren über Waffen-Hash-Listen (joaat("weapon_grenade") usw., belegt als Schlüssel) + Schadensart mitloggen.
+- Nur Feld +8 (Zuwachs) skalieren = gezielte Wirkung auf Zähler/Schwelle; Feld +4 (Wahrscheinlichkeit) ändert den Zufallswurf
+  auch unter der Schwelle (stärker, kappen auf 1,0). Original (GD, Index, +4, +8) merken; beim Entladen nur zurückschreiben,
+  wenn der Wert noch unserer ist; regelmäßig GD-Zeiger/Wert prüfen und neu anwenden.

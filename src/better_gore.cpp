@@ -14,6 +14,10 @@
 //   It changes only the number in that one comparison - `cmp eax, 10000` - to the corpse window from the ini
 //   (default: no limit). One write of 4 bytes at start, nothing per frame: the game's own gore code does the rest,
 //   for every corpse, every weapon, explosions included. On unload the original 10000 is written back.
+//   Gore strength (v0.5): a limb piece comes off when its counter reaches 100; each hit adds a gain from the weapon's
+//   gore table. Explosions only added ~1/3 per blast (Kevin: 3rd grenade took the leg). The mod multiplies the gains of
+//   tables used only by explosive weapons (ini gore_explosion, default 4) and only by guns (gore_kugeln, default 1).
+//   Data only, no code change; checked every 30 s, restored on unload. See "gore strength per weapon class" below.
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -67,6 +71,9 @@ struct Settings {
     bool enabled = true;
     int windowS = -1;  // leichen_fenster_s: -1 = no limit, 10 = game original
     bool log = true;   // log: corpse shots / deaths / balance (measurement), 0 = mod does nothing per frame
+    float boomFactor = 4.0f;    // gore_explosion: gore counter gain of throwables / heavy weapons (1 = game original)
+    float bulletFactor = 1.0f;  // gore_kugeln: gore counter gain of all other guns (1 = game original)
+    bool dumpTables = true;     // tabellen_log: write every gore table into the log once
 };
 Settings g_set;
 
@@ -93,7 +100,13 @@ void ReadIni(const std::string& path) {
              "# -1 = immer (Standard), 10 = wie im Originalspiel\n"
              "leichen_fenster_s=-1\n"
              "# log=1: Schuesse auf Leichen, Tode und eine Bilanz ins shvi.log schreiben (Messung). 0 = aus, kostet dann nichts.\n"
-             "log=1\n";
+             "log=1\n"
+             "# Gore-Staerke je Waffenart: Faktor auf den Gore-Zaehler, den ein Treffer aufbaut (1 = Original).\n"
+             "# Ein Glied geht ab, wenn sein Zaehler 100 erreicht. 4 = viermal so schnell.\n"
+             "gore_explosion=4\n"
+             "gore_kugeln=1\n"
+             "# tabellen_log=1: alle Gore-Tabellen aller Waffen einmal beim Start ins shvi.log schreiben\n"
+             "tabellen_log=1\n";
         return;
     }
     std::string line;
@@ -101,16 +114,20 @@ void ReadIni(const std::string& path) {
         if (line.rfind("enabled=", 0) == 0) g_set.enabled = line.substr(8, 1) != "0";
         else if (line.rfind("leichen_fenster_s=", 0) == 0) g_set.windowS = std::atoi(line.c_str() + 18);
         else if (line.rfind("log=", 0) == 0) g_set.log = line.substr(4, 1) != "0";
+        else if (line.rfind("gore_explosion=", 0) == 0) g_set.boomFactor = static_cast<float>(std::atof(line.c_str() + 15));
+        else if (line.rfind("gore_kugeln=", 0) == 0) g_set.bulletFactor = static_cast<float>(std::atof(line.c_str() + 12));
+        else if (line.rfind("tabellen_log=", 0) == 0) g_set.dumpTables = line.substr(13, 1) != "0";
     }
+    auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
+    g_set.boomFactor = clampFactor(g_set.boomFactor);
+    g_set.bulletFactor = clampFactor(g_set.bulletFactor);
     if (g_set.windowS < -1) g_set.windowS = -1;
     if (g_set.windowS > 2000000) g_set.windowS = -1;  // > ~23 days: same as no limit
 }
 
 // ---------------------------------------------------------------- the corpse window patch
 // `mov ecx,edi; call msSince; cmp eax,10000; jg <no>; mov rcx,rsi; call` inside 0x1433AB0B0 (build 1794606036).
-constexpr int kSigLen = 18;
-constexpr std::uint8_t kSig[kSigLen] = {0x89, 0xF9, 0xE8, 0, 0, 0, 0, 0x3D, 0x10, 0x27, 0x00, 0x00, 0x7F, 0, 0x48, 0x89, 0xF1, 0xE8};
-constexpr bool kMask[kSigLen] = {1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1};
+constexpr const char* kSigCorpse = "89 F9 E8 ?? ?? ?? ?? 3D 10 27 00 00 7F ?? 48 89 F1 E8";
 constexpr int kImmOffset = 8;                 // the 4 bytes after 0x3D
 constexpr std::int32_t kGameWindowMs = 10000;  // what the game ships with
 
@@ -146,8 +163,24 @@ bool FindGameModule(std::uint32_t buildKey, Module* out) {
     return found;
 }
 
-// All places in the module's executable sections where kSig matches; stops counting at 2 (we need exactly 1).
-int ScanCode(std::uint8_t* base, std::uint8_t** hit) {
+Module g_mod;  // found once in ScriptMain
+
+// "48 8B ?? 01" -> bytes, -1 = any byte
+std::vector<int> ParseSig(const char* s) {
+    std::vector<int> out;
+    while (*s) {
+        if (*s == ' ') { ++s; continue; }
+        if (s[0] == '?') { out.push_back(-1); s += (s[1] == '?') ? 2 : 1; continue; }
+        out.push_back(static_cast<int>(std::strtol(std::string(s, 2).c_str(), nullptr, 16)));
+        s += 2;
+    }
+    return out;
+}
+
+// All places in the game's executable sections where the signature matches; stops counting at 2 (we need exactly 1).
+int FindSig(const char* text, std::uint8_t** hit) {
+    const std::vector<int> sig = ParseSig(text);
+    std::uint8_t* base = g_mod.base;
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
     const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
@@ -156,17 +189,24 @@ int ScanCode(std::uint8_t* base, std::uint8_t** hit) {
         if (!(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
         std::uint8_t* p = base + sec[s].VirtualAddress;
         const std::size_t size = sec[s].Misc.VirtualSize;
-        for (std::size_t i = 0; i + kSigLen <= size && hits < 2; ++i) {
-            if (p[i] != kSig[0]) continue;
-            int k = 1;
-            while (k < kSigLen && (!kMask[k] || p[i + k] == kSig[k])) ++k;
-            if (k == kSigLen) {
+        for (std::size_t i = 0; i + sig.size() <= size && hits < 2; ++i) {
+            if (p[i] != sig[0]) continue;
+            std::size_t k = 1;
+            while (k < sig.size() && (sig[k] < 0 || p[i + k] == sig[k])) ++k;
+            if (k == sig.size()) {
                 *hit = p + i;
                 ++hits;
             }
         }
     }
     return hits;
+}
+
+// RIP-relative operand: target = address of the next instruction + disp32
+std::uint8_t* RipTarget(std::uint8_t* dispAt, int bytesToInsnEnd) {
+    std::int32_t d = 0;
+    std::memcpy(&d, dispAt, 4);
+    return dispAt + bytesToInsnEnd + d;
 }
 
 bool WriteImm(std::uint8_t* at, std::int32_t value) {
@@ -191,14 +231,10 @@ void ApplyCorpseWindow() {
         Log("leichen-fenster: 10 s wie im Original (ini) - nichts geaendert");
         return;
     }
+    const Module& mod = g_mod;
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
-    Module mod;
-    if (!FindGameModule(build, &mod)) {
-        Log("leichen-fenster: FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
-        return;
-    }
     std::uint8_t* hit = nullptr;
-    const int hits = ScanCode(mod.base, &hit);
+    const int hits = FindSig(kSigCorpse, &hit);
     if (hits != 1) {
         Log("leichen-fenster: FEHLER signatur %d mal gefunden (erwartet 1) in %ls - nichts geaendert", hits, mod.name);
         return;
@@ -225,6 +261,172 @@ void RestoreCorpseWindow() {
     if (!g_patch.imm) return;
     WriteImm(g_patch.imm, g_patch.original);
     g_patch.imm = nullptr;
+}
+
+// ---------------------------------------------------------------- gore strength per weapon class
+// Every weapon variant W points at a gore profile ([W+0x68], a store entry). Its data GD holds stages
+// {float damage limit, float probability, int counter gain} (12 bytes). A hit adds the gain of the first stage whose
+// limit is above the damage to the limb's counter; at 100 the limb piece comes off (0x1417AB9F0, 0x1426D871E).
+// Bullets and explosions use the same code - the difference is only in these tables. So the mod scales the GAIN of
+// tables that only explosive weapons use, and (optionally) of tables that only guns use. Shared or unclear tables
+// stay untouched and are logged. All reads go through ReadProcessMemory: a wrong pointer gives "no", never a crash.
+// Layout + signatures: recherche-sperre.md "Waffen-Gore-Tabellen (Laufzeit)" (read 10.12.2026).
+template <class T>
+T Rd(std::uintptr_t a) {
+    T v{};
+    SIZE_T got = 0;
+    if (a < 0x10000 || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(a), &v, sizeof(T), &got) || got != sizeof(T))
+        return T{};
+    return v;
+}
+bool WriteInt(std::uintptr_t a, std::int32_t v) {
+    SIZE_T done = 0;
+    return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<LPVOID>(a), &v, 4, &done) && done == 4;
+}
+
+constexpr const char* kSigWeaponStore = "48 8B 15 ?? ?? ?? ?? 48 85 D2 0F 84 ?? ?? ?? ?? 80 7A 20 01 89 CE";
+constexpr const char* kSigGoreStore =
+    "48 8B 35 ?? ?? ?? ?? 48 85 F6 74 ?? 48 83 C6 10 8B 56 04 48 85 D2 74 ?? 4C 8B 46 08 4C 8B 0D ?? ?? ?? ??";
+constexpr std::uint32_t kTypeWeapons = 0xE3F5F1A0u, kTypeGore = 0xA2D991F8u;
+// weapon group hashes = joaat("group_...") (checked: group_shotgun 0x33431399 and group_unarmed 0xA00FC1E4 seen in v0.1 log)
+constexpr std::uint32_t kGroupThrown = 0x5C4C5883u, kGroupHeavy = 0xA27A4F9Fu;
+constexpr std::uint32_t kGunGroups[] = {0x18D5FA97u /*pistol*/, 0x33431399u /*shotgun*/, 0x39D5C192u /*rifle*/, 0xC6E9A5C5u /*smg*/,
+                                        0x451B04BCu /*mg*/, 0xB7BBD827u /*sniper*/};
+
+std::uintptr_t g_weaponGlobal = 0, g_goreGlobal = 0, g_poolGlobal = 0;
+
+struct Scaled {
+    std::uintptr_t at;  // address of the int gain
+    std::int32_t original, ours;
+};
+std::vector<Scaled> g_scaled;
+
+bool ResolveStores() {
+    std::uint8_t* hit = nullptr;
+    int n = FindSig(kSigWeaponStore, &hit);
+    if (n != 1) return Log("gore-tabellen: FEHLER waffen-signatur %d mal gefunden - nichts geaendert", n), false;
+    g_weaponGlobal = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 3, 4));
+    n = FindSig(kSigGoreStore, &hit);
+    if (n != 1) return Log("gore-tabellen: FEHLER gore-signatur %d mal gefunden - nichts geaendert", n), false;
+    g_goreGlobal = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 3, 4));
+    g_poolGlobal = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x1F, 4));
+    return true;
+}
+
+// Calls f(entry) for every used entry of a store; false if the store is not (yet) what we expect.
+template <class F>
+bool ForEachEntry(std::uintptr_t global, std::uint32_t type, F f) {
+    const auto store = Rd<std::uintptr_t>(global);
+    const auto pool = Rd<std::uintptr_t>(g_poolGlobal);
+    if (!store || !pool || Rd<std::uint32_t>(store + 8) != type) return false;
+    const auto count = Rd<std::uint32_t>(store + 0x14);
+    const auto offsets = Rd<std::uintptr_t>(store + 0x18);
+    if (!offsets || count > 100000) return false;
+    for (std::uint32_t i = 0; i < count; ++i)
+        if (const auto off = Rd<std::uint32_t>(offsets + 4ull * i)) f(pool + off);
+    return true;
+}
+
+enum Use : std::uint8_t { kBoom = 1, kGun = 2, kOther = 4 };
+std::uint8_t ClassOf(std::uint32_t weapon, std::uint32_t* group) {
+    *group = N::GET_WEAPONTYPE_GROUP(weapon);
+    if (*group == kGroupThrown || *group == kGroupHeavy) return kBoom;
+    for (std::uint32_t g : kGunGroups)
+        if (*group == g) return kGun;
+    return kOther;
+}
+
+// One pass: which classes use each table, then scale the gains of single-class tables. dump=true logs everything.
+int ApplyGoreFactors(bool dump) {
+    if (!g_goreGlobal) return 0;
+    struct Users { std::uintptr_t gd; std::uint8_t use = 0; int weapons = 0; };
+    std::vector<Users> users;
+    auto userOf = [&](std::uintptr_t gd) -> Users& {
+        for (Users& u : users)
+            if (u.gd == gd) return u;
+        users.push_back({gd, 0, 0});
+        return users.back();
+    };
+    int weapons = 0;
+    const bool okW = ForEachEntry(g_weaponGlobal, kTypeWeapons, [&](std::uintptr_t e) {
+        const auto hash = Rd<std::uint32_t>(e + 0x20);
+        const auto x = Rd<std::uintptr_t>(e + 0x28);
+        if (!hash || !x) return;
+        ++weapons;
+        std::uint32_t group = 0;
+        const std::uint8_t cls = ClassOf(hash, &group);
+        const auto list = Rd<std::uintptr_t>(x + 0x110);
+        const auto n = Rd<std::uint16_t>(x + 0x118);
+        for (std::uint16_t i = 0; i < n && i < 64; ++i) {
+            const auto w = Rd<std::uintptr_t>(list + 8ull * i);
+            const auto gd = Rd<std::uintptr_t>(Rd<std::uintptr_t>(w + 0x68) + 0x10);
+            if (dump)
+                Log("waffe %08X variante %08X gruppe=%08X art=%u tabelle=%08X", hash, Rd<std::uint32_t>(w + 0x20), group,
+                    Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C), gd ? Rd<std::uint32_t>(gd + 8) : 0u);
+            if (!gd) continue;
+            Users& u = userOf(gd);
+            u.use |= cls;
+            ++u.weapons;
+        }
+    });
+    int tables = 0, scaledNow = 0;
+    const bool okG = ForEachEntry(g_goreGlobal, kTypeGore, [&](std::uintptr_t e) {
+        const auto gd = Rd<std::uintptr_t>(e + 0x10);
+        if (!gd) return;
+        ++tables;
+        const auto name = Rd<std::uint32_t>(gd + 8);
+        const auto count = Rd<std::uint32_t>(gd + 0x1C);
+        const auto stages = Rd<std::uintptr_t>(gd + 0x20);
+        Users none{gd, 0, 0};
+        const Users* u = &none;
+        for (const Users& x : users)
+            if (x.gd == gd) u = &x;
+        const float factor = u->use == kBoom ? g_set.boomFactor : u->use == kGun ? g_set.bulletFactor : 1.0f;
+        char text[600];
+        int len = 0;
+        for (std::uint32_t i = 0; i < count && i < 16 && stages; ++i) {
+            const std::uintptr_t s = stages + 12ull * i;
+            const std::uintptr_t gainAt = s + 8;
+            std::int32_t gain = Rd<std::int32_t>(gainAt);
+            const Scaled* known = nullptr;
+            for (const Scaled& k : g_scaled)
+                if (k.at == gainAt) known = &k;
+            const std::int32_t original = known ? known->original : gain;
+            const std::int32_t want = static_cast<std::int32_t>(original * factor + 0.5f);
+            if (factor != 1.0f && gain != want && (!known || gain == known->ours || gain == known->original) && WriteInt(gainAt, want)) {
+                if (!known) g_scaled.push_back({gainAt, original, want});
+                ++scaledNow;
+                gain = want;
+            }
+            if (dump && len < 520)
+                len += std::snprintf(text + len, sizeof(text) - len, " [%.0f %.2f %d%s]", Rd<float>(s), Rd<float>(s + 4), original,
+                                     gain != original ? "*" : "");
+        }
+        if (dump)
+            Log("tabelle %08X waffen=%d klasse=%s alle_teile=%u faktor=%.1f stufen(grenze chance zuwachs):%s", name, u->weapons,
+                u->use == kBoom ? "explosion" : u->use == kGun ? "kugel" : u->use == 0 ? "-" : "gemischt", Rd<std::uint8_t>(gd + 0xC),
+                factor, len ? text : " -");
+    });
+    if (dump || scaledNow)
+        Log("gore-tabellen: waffen=%d (%s) tabellen=%d (%s) geaendert=%d (explosion x%.1f, kugeln x%.1f)", weapons,
+            okW ? "ok" : "FEHLT", tables, okG ? "ok" : "FEHLT", scaledNow, g_set.boomFactor, g_set.bulletFactor);
+    return okW && okG ? weapons : 0;
+}
+
+// Tables are re-checked every 30 s: a reloaded table (new memory) gets the factor again, cost ~1 ms.
+bool g_dumped = false;
+std::uint32_t g_tablesMs = 0;
+void KeepGoreFactors(std::uint32_t now) {
+    if (g_tablesMs && now - g_tablesMs < 30000) return;
+    g_tablesMs = now ? now : 1;
+    const bool dump = !g_dumped && g_set.dumpTables;
+    if (ApplyGoreFactors(dump) > 0) g_dumped = true;
+}
+
+void RestoreGoreFactors() {
+    for (const Scaled& s : g_scaled)
+        if (Rd<std::int32_t>(s.at) == s.ours) WriteInt(s.at, s.original);
+    g_scaled.clear();
 }
 
 // ---------------------------------------------------------------- measurement (ini log=1)
@@ -285,7 +487,8 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
         if (!wasAlive) continue;
         g_corpses.push_back({p, now, now, 0});
         ++g_deaths;
-        Log("tod ped=%s", Id(p));
+        const std::uint32_t cause = N::GET_PED_CAUSE_OF_DEATH(p);
+        Log("tod ped=%s ursache=%08X gruppe=%08X", Id(p), cause, cause ? N::GET_WEAPONTYPE_GROUP(cause) : 0u);
     }
     g_alive.swap(alive);
     for (std::size_t i = 0; i < g_corpses.size();)
@@ -319,7 +522,8 @@ void OnShot(const Ref& me, std::uint32_t now) {
 }
 
 const char* const kNeeds[] = {"PLAYER_PED_ID", "GET_ENTITY_COORDS", "IS_ENTITY_DEAD", "IS_PED_SHOOTING", "GET_PLAYER_INDEX",
-                              "IS_PLAYER_FREE_AIMING_AT_ENTITY", "GET_CURRENT_PED_WEAPON", "GET_WEAPONTYPE_GROUP"};
+                              "IS_PLAYER_FREE_AIMING_AT_ENTITY", "GET_CURRENT_PED_WEAPON", "GET_WEAPONTYPE_GROUP",
+                              "GET_PED_CAUSE_OF_DEATH"};
 
 void MeasureLoop() {
     for (bool reported = false;;) {
@@ -339,6 +543,7 @@ void MeasureLoop() {
             if (now - lastTick >= kTickMs) lastTick = now, TrackDeaths(me, now);
             if (N::IS_PED_SHOOTING(me)) OnShot(me, now);  // only true in the frame of the shot
         }
+        KeepGoreFactors(now);
         shvi::wait(0);
     }
 }
@@ -351,10 +556,20 @@ void ScriptMain(void*) {
         Log("aus (better-gore.ini enabled=0)");
         for (;;) shvi::wait(1000);
     }
-    Log("gestartet (leichen_fenster_s=%d, log=%d)", g_set.windowS, g_set.log ? 1 : 0);
-    ApplyCorpseWindow();
-    if (!g_set.log) {
+    Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f)", g_set.windowS, g_set.log ? 1 : 0,
+        g_set.boomFactor, g_set.bulletFactor);
+    const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
+    if (!FindGameModule(build, &g_mod)) {
+        Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
         for (;;) shvi::wait(1000);
+    }
+    ApplyCorpseWindow();
+    const bool tables = (g_set.boomFactor != 1.0f || g_set.bulletFactor != 1.0f || g_set.dumpTables) && ResolveStores();
+    if (!g_set.log) {
+        for (;;) {
+            if (tables) KeepGoreFactors(NowMs());
+            shvi::wait(1000);
+        }
     }
     MeasureLoop();
 }
@@ -370,4 +585,5 @@ extern "C" SHVI_PLUGIN_EXPORT int shvi_plugin_load(const shvi_api* a) {
 
 extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
     RestoreCorpseWindow();  // the game gets its original 10 s back
+    RestoreGoreFactors();   // and its original gore tables
 }

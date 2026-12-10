@@ -7,6 +7,13 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.5.0] - 10.12.2026
+
+### Hinzugefügt
+
+- Gore-Stärke je Waffenart: Zuwachs in den Gore-Tabellen x`gore_explosion` (Standard 4) für Tabellen nur von Wurf-/schweren Waffen, x`gore_kugeln` (Standard 1) für Schusswaffen; geteilte Tabellen bleiben. Alle 30 s geprüft, beim Entladen zurück.
+- `tabellen_log`: alle Waffen und Gore-Tabellen einmal ins Log; Todesursache im Tod-Log.
+
 ## [0.4.0] - 10.12.2026
 
 ### Geändert
@@ -39,3 +46,4 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 - Mod aus `vorlagen\shvi-plugin` angelegt (10.12.2026).
 - Messung Tod/Leichen-Treffer, EXPLODE_PED_HEAD bei Spielertreffer auf Leiche.
+
