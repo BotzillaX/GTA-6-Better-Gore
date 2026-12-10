@@ -40,6 +40,12 @@
 //     IS_PED_SHOOTING every frame                                  - notwehr / polizei-hilft v0.2.2 (in game)
 //     IS_PLAYER_FREE_AIMING_AT_ENTITY(GET_PLAYER_INDEX(), corpse)  - better-gore v0.2: 5 of 5 corpse shots recognised
 //     GET_CURRENT_PED_WEAPON / GET_WEAPONTYPE_GROUP                - polizei_hilft.cpp, better-gore v0.1 (in game)
+//   Limb counter lab v0.6 (ini messung_glieder=1, read only):
+//     component C + counters C+0x118                               - game routine 0x144EDA820 / 0x1426D86F9, read
+//         10.12.2026 (recherche-sperre.md "4. Lesung"); rebuilt with ReadProcessMemory instead of calling the game
+//     ped address shvi entity_ptr                                  - shvi.h:145 (ABI 1.2)
+//     IS_EXPLOSION_IN_SPHERE(-1 = any type), IS_PED_RAGDOLL        - SDK natives_full.hpp:6989 / 15875; -1 = any type
+//         is the GTA V convention [Vermutung for VI, the lab log shows whether it fires]
 //
 // Dropped after the lab builds v0.1-v0.3 (log-proven): EXPLODE_PED_HEAD only deals damage, no gore; the damage record
 // of a corpse never changes; GET_PED_BONE_COORDS(31086) is not the head in VI.
@@ -53,6 +59,7 @@
 #include <tlhelp32.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -82,6 +89,7 @@ struct Settings {
     bool dumpTables = true;     // tabellen_log: write every gore table into the log once
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
     bool openTopGun = false;    // obergrenze_offen_kugeln: same for gun tables
+    bool limbLab = false;       // messung_glieder: log the limb counters of peds nearby (lab v0.6, needs log=1)
 };
 Settings g_set;
 
@@ -118,7 +126,9 @@ void ReadIni(const std::string& path) {
              "obergrenze_offen_explosion=1\n"
              "obergrenze_offen_kugeln=0\n"
              "# tabellen_log=1: alle Gore-Tabellen aller Waffen einmal beim Start ins shvi.log schreiben\n"
-             "tabellen_log=1\n";
+             "tabellen_log=1\n"
+             "# messung_glieder=1: Glied-Zaehler der NPCs im Umkreis ins shvi.log (Labor, braucht log=1)\n"
+             "messung_glieder=0\n";
         return;
     }
     std::string line;
@@ -131,6 +141,7 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("tabellen_log=", 0) == 0) g_set.dumpTables = line.substr(13, 1) != "0";
         else if (line.rfind("obergrenze_offen_explosion=", 0) == 0) g_set.openTopBoom = line.substr(27, 1) != "0";
         else if (line.rfind("obergrenze_offen_kugeln=", 0) == 0) g_set.openTopGun = line.substr(24, 1) != "0";
+        else if (line.rfind("messung_glieder=", 0) == 0) g_set.limbLab = line.substr(16, 1) != "0";
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
     g_set.boomFactor = clampFactor(g_set.boomFactor);
@@ -566,9 +577,146 @@ void OnShot(const Ref& me, std::uint32_t now) {
     }
 }
 
+// ---------------------------------------------------------------- limb counter lab (v0.6, ini messung_glieder=1)
+// Question (recherche-sperre.md, "4. Lesung"): does a grenade raise the limb counters 0-3 (arms/legs) at all, or only
+// when the blast ray hits the ped's ragdoll? The counters live in the ped's component C (int32 C+0x118 + i*4, i=0..6).
+// C is found like the game's own read routine 0x144EDA820 does it, rebuilt with ReadProcessMemory (no game call):
+//   id = u32[ped+0x9C]; (id & 0x3E0000) != 0x60000 -> none; row = (id & 0x1FFFF) * u32[stride] + 0x20;
+//   slot = u16[u64[table] + row*2]; 0xFFFF -> none; P = u64[pool]; C = [P+0x200] + slot * [P+0x208]
+// Ped address: shvi entity_ptr (shvi.h:145). Log only, writes nothing.
+constexpr const char* kSigComponent =
+    "89 C8 25 00 00 3E 00 3D 00 00 06 00 75 ?? 81 E1 FF FF 01 00 0F AF 0D ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 83 C1 20 0F B7 "
+    "04 48 48 3D FF FF 00 00 74 ?? 48 8B 0D ?? ?? ?? ?? 48 0F AF 81 08 02 00 00 48 03 81 00 02 00 00 C3";
+std::uintptr_t g_cStride = 0, g_cTable = 0, g_cPool = 0;
+bool g_limbLab = false;  // ini messung_glieder
+
+void ResolveComponent() {
+    std::uint8_t* hit = nullptr;
+    const int n = FindSig(kSigComponent, &hit);
+    if (n != 1) return Log("glieder-labor: FEHLER signatur %d mal gefunden - messung aus", n), void(g_limbLab = false);
+    g_cStride = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x17, 4));  // imul ecx, [rip+x]  -> u32
+    g_cTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x1E, 4));   // mov rax, [rip+x]   -> u64 table
+    g_cPool = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x34, 4));    // mov rcx, [rip+x]   -> u64 P
+    Log("glieder-labor: an, routine %ls+0x%llX", g_mod.name, static_cast<unsigned long long>(hit - g_mod.base));
+}
+
+// 0 = no component (logged as "keins")
+std::uintptr_t LimbBlock(const Ref& ped, std::uint32_t* idOut) {
+    const auto p = reinterpret_cast<std::uintptr_t>(shvi::entity_ptr(ped));
+    *idOut = 0;
+    if (!p || !g_cPool) return 0;
+    const auto id = Rd<std::uint32_t>(p + 0x9C);
+    *idOut = id;
+    if ((id & 0x3E0000u) != 0x60000u) return 0;
+    const std::uint64_t row = static_cast<std::uint64_t>(id & 0x1FFFFu) * Rd<std::uint32_t>(g_cStride) + 0x20;
+    const auto slot = Rd<std::uint16_t>(Rd<std::uintptr_t>(g_cTable) + row * 2);
+    if (slot == 0xFFFF) return 0;
+    const auto P = Rd<std::uintptr_t>(g_cPool);
+    if (!P) return 0;
+    return Rd<std::uintptr_t>(P + 0x200) + slot * Rd<std::uint64_t>(P + 0x208);
+}
+
+struct LimbState {
+    Ref ped{};
+    std::int32_t c[7] = {};
+    std::int32_t before[7] = {};  // at the explosion
+    int health = 0;
+    bool dead = false, known = false;
+    std::uint32_t seenMs = 0, blastMs = 0;
+};
+std::vector<LimbState> g_limbs;
+std::uint32_t g_blastMs = 0;
+bool g_blastWas = false;
+int g_noBlock = 0;
+
+void Counters(std::uintptr_t C, std::int32_t* out) {
+    for (int i = 0; i < 7; ++i) out[i] = Rd<std::int32_t>(C + 0x118 + 4ull * i);
+}
+const char* Row(const std::int32_t* c) {
+    static char buf[2][80];
+    static int n = 0;
+    char* b = buf[n++ % 2];
+    std::snprintf(b, 80, "%d %d %d %d %d %d %d", c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+    return b;
+}
+
+constexpr float kLabRadius = 40.0f;
+void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
+    // explosion within 25 m of the player: rising edge of IS_EXPLOSION_IN_SPHERE(-1 = any type), checked every frame
+    const auto mp = N::GET_ENTITY_COORDS(me, false);
+    const bool blast = N::IS_EXPLOSION_IN_SPHERE(-1, mp, 25.0f);
+    const bool rising = blast && !g_blastWas;
+    g_blastWas = blast;
+    if (rising) {
+        g_blastMs = now;
+        for (LimbState& s : g_limbs) {
+            if (!Valid(s.ped)) continue;
+            std::uint32_t id = 0;
+            const std::uintptr_t C = LimbBlock(s.ped, &id);
+            if (!C) continue;
+            Counters(C, s.before);
+            s.blastMs = now;
+            Log("explosion nahe ped=%s dist=%.1f tot=%d ragdoll=%d leben=%d zaehler %s", Id(s.ped), std::sqrt(Dist2(s.ped, me)),
+                N::IS_ENTITY_DEAD(s.ped) ? 1 : 0, N::IS_PED_RAGDOLL(s.ped) ? 1 : 0, N::GET_ENTITY_HEALTH(s.ped), Row(s.before));
+        }
+    }
+    for (LimbState& s : g_limbs)
+        if (s.blastMs && now - s.blastMs >= 1500) {
+            std::uint32_t id = 0;
+            const std::uintptr_t C = Valid(s.ped) ? LimbBlock(s.ped, &id) : 0;
+            std::int32_t after[7] = {};
+            if (C) Counters(C, after);
+            Log("explosion danach ped=%s tot=%d ragdoll=%d leben=%d zaehler %s -> %s", Id(s.ped), N::IS_ENTITY_DEAD(s.ped) ? 1 : 0,
+                N::IS_PED_RAGDOLL(s.ped) ? 1 : 0, N::GET_ENTITY_HEALTH(s.ped), Row(s.before), C ? Row(after) : "(keins)");
+            s.blastMs = 0;
+        }
+    if (!scan) return;
+    // every 100 ms: all peds within 40 m, one line whenever a counter changes
+    int n = shvi::world_get_all(SHVI_ENTITY_PED, g_buf.data(), static_cast<int>(g_buf.size()));
+    if (n < 0) n = 0;
+    for (int i = 0; i < n; ++i) {
+        const Ref p = g_buf[static_cast<std::size_t>(i)];
+        if (!Valid(p) || Same(p, me) || Dist2(p, me) > kLabRadius * kLabRadius) continue;
+        std::uint32_t id = 0;
+        const std::uintptr_t C = LimbBlock(p, &id);
+        if (!C) {
+            if (g_noBlock++ < 5) Log("glieder: ped=%s ohne komponente (id=%08X)", Id(p), id);
+            continue;
+        }
+        LimbState* st = nullptr;
+        for (LimbState& s : g_limbs)
+            if (Same(s.ped, p)) st = &s;
+        if (!st) {
+            g_limbs.push_back({});
+            st = &g_limbs.back();
+            st->ped = p;
+        }
+        st->seenMs = now;
+        std::int32_t c[7] = {};
+        Counters(C, c);
+        if (!st->known) {
+            std::memcpy(st->c, c, sizeof(c));
+            st->known = true;
+            continue;
+        }
+        if (std::memcmp(c, st->c, sizeof(c)) == 0) continue;
+        char reset[32] = {};
+        int len = 0;
+        for (int k = 0; k < 7; ++k)
+            if (c[k] < st->c[k]) len += std::snprintf(reset + len, sizeof(reset) - len, "%d ", k);
+        Log("glieder ped=%s %s -> %s tot=%d ragdoll=%d leben=%d dist=%.1f schuss_vor_ms=%u explosion_vor_ms=%u zurueckgesetzt(=abgetrennt?): %s",
+            Id(p), Row(st->c), Row(c), N::IS_ENTITY_DEAD(p) ? 1 : 0, N::IS_PED_RAGDOLL(p) ? 1 : 0, N::GET_ENTITY_HEALTH(p),
+            std::sqrt(Dist2(p, me)), g_lastShotMs ? now - g_lastShotMs : 0u, g_blastMs ? now - g_blastMs : 0u, len ? reset : "-");
+        std::memcpy(st->c, c, sizeof(c));
+    }
+    for (std::size_t i = 0; i < g_limbs.size();)
+        if (now - g_limbs[i].seenMs > 5000 && !g_limbs[i].blastMs) g_limbs.erase(g_limbs.begin() + static_cast<std::ptrdiff_t>(i));
+        else ++i;
+}
+
 const char* const kNeeds[] = {"PLAYER_PED_ID", "GET_ENTITY_COORDS", "IS_ENTITY_DEAD", "IS_PED_SHOOTING", "GET_PLAYER_INDEX",
                               "IS_PLAYER_FREE_AIMING_AT_ENTITY", "GET_CURRENT_PED_WEAPON", "GET_WEAPONTYPE_GROUP",
-                              "GET_PED_CAUSE_OF_DEATH"};
+                              "GET_PED_CAUSE_OF_DEATH", "IS_PED_RAGDOLL", "IS_EXPLOSION_IN_SPHERE", "GET_ENTITY_HEALTH"};
 
 void MeasureLoop() {
     for (bool reported = false;;) {
@@ -580,13 +728,18 @@ void MeasureLoop() {
         shvi::wait(2000);
     }
     Log("messung an (radius %.0f m)", kRadius);
-    std::uint32_t lastTick = 0;
+    std::uint32_t lastTick = 0, lastLab = 0;
     for (;;) {
         const Ref me = N::PLAYER_PED_ID();
         const std::uint32_t now = NowMs();
         if (Valid(me)) {
             if (now - lastTick >= kTickMs) lastTick = now, TrackDeaths(me, now);
             if (N::IS_PED_SHOOTING(me)) OnShot(me, now);  // only true in the frame of the shot
+            if (g_limbLab) {
+                const bool scan = now - lastLab >= 100;
+                if (scan) lastLab = now;
+                LimbLab(me, now, scan);
+            }
         }
         KeepGoreFactors(now);
         shvi::wait(0);
@@ -617,6 +770,8 @@ void ScriptMain(void*) {
             shvi::wait(1000);
         }
     }
+    g_limbLab = g_set.limbLab;
+    if (g_limbLab) ResolveComponent();
     MeasureLoop();
 }
 

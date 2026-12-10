@@ -127,3 +127,45 @@ Schrotflinte auf Leichen: Treffer unter 10 s nach dem Tod vs. über 10 s (Mod lo
 - Nur Feld +8 (Zuwachs) skalieren = gezielte Wirkung auf Zähler/Schwelle; Feld +4 (Wahrscheinlichkeit) ändert den Zufallswurf
   auch unter der Schwelle (stärker, kappen auf 1,0). Original (GD, Index, +4, +8) merken; beim Entladen nur zurückschreiben,
   wenn der Wert noch unserer ist; regelmäßig GD-Zeiger/Wert prüfen und neu anwenden.
+
+## Explosionen: wohin der Treffer geht (4. Lesung)
+(10.12.2026, capstone + pefile, Wegwerf-Skript gelöscht.) H = 3. Argument von 0x1426D7BA0 (Treffer-Satz), E = 1. Argument.
+
+### Belegt (im Code gesehen)
+- **Korrektur:** Das Glied für den Zähler kommt aus **H+0x48** (0x1426D86F9: r15 = r8 = H), nicht aus E+0x48.
+  H+0x48 = 64-Bit-Teil-Handle {u32 Physik-Objekt, u16 Unterteil, u16 Teil}. Gesetzt nur in 0x14172B5C0:
+  `H+0x48 = 0x1453752A0(E+0x38)`, ist E+0x38 = 0 → `0xFFFFFFFF00000000` (= „kein Teil“). Dort auch H+0xA = 0.
+- Abzutrennende Teile: 0x1426D8ABC `0x1433A8D00(Ergebnis, E+0x50)` → **genau ein** Teilstück (0x141A99A80) aus dem Teil
+  E+0x50, plus Glied-Bits H+0xA (1/2/4/8 → Teilstück 3/6/9/12; H+0xA ist für Explosionen 0). Der Zähler entscheidet nur
+  die Wahrscheinlichkeit (H+0xC Bit 0 → 1,0), **nicht welches** Teil abgeht. „Ergebnis+0x60“ (Maske) ist ein lokales Objekt
+  (rsp+0xE0), nicht E+0x60 (E+0x60 = Quell-Handle, E+0x64 = Angreifer).
+- Explosionsweg: 0x141A68D00 → 0x140ECB270 (Info-Satz) → 0x14152D830 (setzt Info+0x80 Bit 0, Info+0x1C8 = Teil,
+  Info+0x230 Bit 0x10 + Info+0x240 nur bei Treffersatz) → 0x141AC9120 → 0x140ECB010 (Auftrag Typ 2) → 0x140253310
+  (Info+0x80 Bit 0) → 0x1418B0290 → **0x144BBD8D0** → 0x14172B3D0/0x14172B5C0. Kein eigener „Explosions-Abtrenn“-Code.
+- Teil der Explosion (0x141A6BFD1–0x141A6C094): Standard `0xFFFFFFFF00000000`; nur wenn `[[rsp+0x90]+0x60]` gleich dem
+  Physik-Handle des Peds ist (`[[0x1450F21C0(ped)]+0x28]+0x10`), wird dessen Treffer-Teil übernommen (und E+0x38 gesetzt).
+  Sonst setzt 0x144BBD9FD E+0x50 = Knochen **0x6686685C = joaat("skel_root")** und H+0x48 bleibt „kein Teil“.
+- Folge ohne Treffer-Teil: Glied = 0x141A99690(0xFFFFFFFF00000000) → −1 oder 4/6 (Rumpf/Kopf), **nie Arm/Bein 0–3**;
+  Teil = skel_root → nichts abtrennbar. Mit Treffer-Teil: Zähler und Teil gehören zum getroffenen Glied (Zuwachs 400 → sofort ab).
+- Zähler-Zuwachs (0x1417AB9F0) nimmt immer `[W+0x68]` aus E+0x78/7C. Angreifer-Override (0x141700FE0: `[C(Angreifer)+0x110]`
+  → +0x44) gilt **nur** für die Wahrscheinlichkeit 0x141ACEE60, nicht für den Zuwachs.
+- Zähler nur, wenn `[rsp+0x50]` = !0x144E52850(ped) && !0x144E725B0(ped) (Bedeutung offen).
+- C ohne Spielaufruf: `id = u32 [ped+0x9C]`; wenn `(id & 0x3E0000) != 0x60000` → keins; `row = (id & 0x1FFFF) * u32[0x14ABBEECC] + 0x20`;
+  `slot = u16 [ u64[0x14ABBEED8] + row*2 ]`; 0xFFFF → keins; `P = u64[0x14ABBEEE8]`; `C = [P+0x200] + slot * [P+0x208]`.
+  Zähler: int32 C+0x118 + i*4, i = 0..6. Signatur 0x144EDA820 (eindeutig): `89 C8 25 00 00 3E 00 3D 00 00 06 00 75 ?? 81 E1 FF FF
+  01 00 0F AF 0D ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 83 C1 20 0F B7 04 48 48 3D FF FF 00 00 74 ?? 48 8B 0D ?? ?? ?? ?? 48 0F AF 81
+  08 02 00 00 48 03 81 00 02 00 00 C3` (Ziele: +0x17 → stride, +0x1E → Tabelle, +0x34 → Pool, je disp32 + Ende).
+  Aufruf wäre `void* __fastcall f(uint32 id)`, reine Leseroutine – Nachbau per ReadProcessMemory ist sicherer.
+
+### Vermutung
+- `[rsp+0x90]` ist der Sicht-/Strahltest der Explosion. Lebende Peds: Strahl trifft nicht das Ragdoll-Objekt → kein Teil
+  → nichts ab (Test 21:25). Leiche: Ragdoll aktiv → Strahl trifft z. B. die Hand → Hand ab (Test 21:25).
+- Pro Explosion und Ped ein Ereignis → höchstens **ein** Teilstück; „1–2 Glieder“ bräuchte 2 Ereignisse.
+- Ped-Adresse aus dem shvi-Ref: ob shvi einen Zeiger liefert, nicht geprüft.
+
+### Empfehlung (Kevin entscheidet)
+- Weitere Tabellen-Änderungen helfen bei Explosionen nicht (sie ändern nur die Wahrscheinlichkeit, nicht das Teil). v0.5.2-Werte
+  lassen oder zurücknehmen.
+- Erst messen: C+0x118..0x130 der Peds im Umkreis vor/nach der Granate loggen. Erwartung: lebend kein Glied 0–3 wächst.
+- Kleinster Test ohne Code-Patch [Vermutung]: Ped kurz vor der Explosion ragdollen (SET_PED_TO_RAGDOLL) – wenn dann Glieder
+  abgehen, ist die Strahl-Erklärung bestätigt. Preis: Ragdoll vor der Explosion verändert das Spielgefühl.

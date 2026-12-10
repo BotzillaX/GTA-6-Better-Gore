@@ -7,6 +7,15 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.6.0] - 10.12.2026
+
+### Hinzugefügt
+
+- Labor-Messung `messung_glieder=1` (Standard aus): schreibt die 7 Glied-Zähler (C+0x118) der NPCs im Umkreis von 40 m
+  bei jeder Änderung ins Log, dazu Zustand vor und 1,5 s nach jeder Explosion in 25 m. Nur Lesen, ändert nichts.
+  Grund: v0.5.0 und v0.5.2 blieben bei Granaten wirkungslos; die 4. Lesung vermutet, dass Explosionen nur dann ein
+  Glied treffen, wenn ihr Strahl den Ragdoll trifft.
+
 ## [0.5.2] - 10.12.2026
 
 ### Behoben
