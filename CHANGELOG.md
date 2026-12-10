@@ -7,6 +7,15 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.5.2] - 10.12.2026
+
+### Behoben
+
+- Explosion wird über Schadensart 7 erkannt: Die Granate (C24E18BF) nutzt die geteilte Explosions-Tabelle 4EE33BD6,
+  die v0.5.0 als "gemischt" übersprungen hatte (Test 21:17: keine Änderung).
+- Explosions-Tabellen: oberste Stufe ohne Schadensgrenze (der Spielcode gibt 0 Gore, wenn der Schaden über der höchsten
+  Stufe liegt), und der Zuwachs fällt nie mit mehr Schaden (`obergrenze_offen_explosion`).
+
 ## [0.5.0] - 10.12.2026
 
 ### Hinzugefügt

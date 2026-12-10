@@ -18,6 +18,12 @@
 //   gore table. Explosions only added ~1/3 per blast (Kevin: 3rd grenade took the leg). The mod multiplies the gains of
 //   tables used only by explosive weapons (ini gore_explosion, default 4) and only by guns (gore_kugeln, default 1).
 //   Data only, no code change; checked every 30 s, restored on unload. See "gore strength per weapon class" below.
+//   Open top (v0.5.1): 0x1417AB9F0 returns the gain of the first stage whose limit is ABOVE the damage and 0 if none is
+//   (read 10.12.2026). The explosion table ends at 70 - a grenade at the body (more damage) gave no gore at all. The mod
+//   sets the top limit of explosion tables to 1e9 (ini obergrenze_offen_explosion; guns: obergrenze_offen_kugeln, off).
+//   Same switch, v0.5.2: gains in explosion tables never fall with more damage (each stage gets at least the gain of the
+//   weaker stages). The game's explosion table 4EE33BD6 is [<5: 100] [<15: 20] - a blast at the body gave 20 or nothing.
+//   Explosion = damage type 7 (all variants of 4EE33BD6, grenade C24E18BF included; v0.5.0 had missed it as "mixed").
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -74,6 +80,8 @@ struct Settings {
     float boomFactor = 4.0f;    // gore_explosion: gore counter gain of throwables / heavy weapons (1 = game original)
     float bulletFactor = 1.0f;  // gore_kugeln: gore counter gain of all other guns (1 = game original)
     bool dumpTables = true;     // tabellen_log: write every gore table into the log once
+    bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
+    bool openTopGun = false;    // obergrenze_offen_kugeln: same for gun tables
 };
 Settings g_set;
 
@@ -105,6 +113,10 @@ void ReadIni(const std::string& path) {
              "# Ein Glied geht ab, wenn sein Zaehler 100 erreicht. 4 = viermal so schnell.\n"
              "gore_explosion=4\n"
              "gore_kugeln=1\n"
+             "# Obergrenze: Jede Gore-Stufe gilt nur bis zu einem Schaden. Ist ein Treffer staerker als die hoechste Stufe,\n"
+             "# gibt das Spiel GAR KEIN Gore (Granate direkt am Koerper!). 1 = hoechste Stufe gilt auch fuer staerkere Treffer.\n"
+             "obergrenze_offen_explosion=1\n"
+             "obergrenze_offen_kugeln=0\n"
              "# tabellen_log=1: alle Gore-Tabellen aller Waffen einmal beim Start ins shvi.log schreiben\n"
              "tabellen_log=1\n";
         return;
@@ -117,6 +129,8 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("gore_explosion=", 0) == 0) g_set.boomFactor = static_cast<float>(std::atof(line.c_str() + 15));
         else if (line.rfind("gore_kugeln=", 0) == 0) g_set.bulletFactor = static_cast<float>(std::atof(line.c_str() + 12));
         else if (line.rfind("tabellen_log=", 0) == 0) g_set.dumpTables = line.substr(13, 1) != "0";
+        else if (line.rfind("obergrenze_offen_explosion=", 0) == 0) g_set.openTopBoom = line.substr(27, 1) != "0";
+        else if (line.rfind("obergrenze_offen_kugeln=", 0) == 0) g_set.openTopGun = line.substr(24, 1) != "0";
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
     g_set.boomFactor = clampFactor(g_set.boomFactor);
@@ -290,16 +304,43 @@ constexpr const char* kSigGoreStore =
 constexpr std::uint32_t kTypeWeapons = 0xE3F5F1A0u, kTypeGore = 0xA2D991F8u;
 // weapon group hashes = joaat("group_...") (checked: group_shotgun 0x33431399 and group_unarmed 0xA00FC1E4 seen in v0.1 log)
 constexpr std::uint32_t kGroupThrown = 0x5C4C5883u, kGroupHeavy = 0xA27A4F9Fu;
+constexpr std::uint32_t kDamageExplosion = 7;  // [[W+0x10]+0x1C]; the gore code itself tests == 7 (0x141700F30)
 constexpr std::uint32_t kGunGroups[] = {0x18D5FA97u /*pistol*/, 0x33431399u /*shotgun*/, 0x39D5C192u /*rifle*/, 0xC6E9A5C5u /*smg*/,
                                         0x451B04BCu /*mg*/, 0xB7BBD827u /*sniper*/};
 
 std::uintptr_t g_weaponGlobal = 0, g_goreGlobal = 0, g_poolGlobal = 0;
 
 struct Scaled {
-    std::uintptr_t at;  // address of the int gain
-    std::int32_t original, ours;
+    std::uintptr_t at;  // address of a 4-byte table value we changed
+    std::uint32_t original, ours;
 };
 std::vector<Scaled> g_scaled;
+std::uint32_t Bits(float f) {
+    std::uint32_t b = 0;
+    std::memcpy(&b, &f, 4);
+    return b;
+}
+// The game's value at `at` as it was before we touched it.
+std::uint32_t Current(std::uintptr_t at, std::uint32_t* original) {
+    const auto now = Rd<std::uint32_t>(at);
+    *original = now;
+    for (const Scaled& k : g_scaled)
+        if (k.at == at) *original = k.original;
+    return now;
+}
+// Make `at` hold `want`; remembers the original once. Returns 1 if it wrote now (first time or after the game reset it).
+int Keep(std::uintptr_t at, std::uint32_t want) {
+    std::uint32_t original = 0;
+    const auto now = Current(at, &original);
+    if (now == want) return 0;
+    Scaled* known = nullptr;
+    for (Scaled& k : g_scaled)
+        if (k.at == at) known = &k;
+    if (known && now != known->ours && now != known->original) return 0;  // someone else changed it: leave it
+    if (!WriteInt(at, static_cast<std::int32_t>(want))) return 0;
+    if (!known) g_scaled.push_back({at, original, want});
+    return 1;
+}
 
 bool ResolveStores() {
     std::uint8_t* hit = nullptr;
@@ -354,12 +395,15 @@ int ApplyGoreFactors(bool dump) {
         if (!hash || !x) return;
         ++weapons;
         std::uint32_t group = 0;
-        const std::uint8_t cls = ClassOf(hash, &group);
+        const std::uint8_t groupCls = ClassOf(hash, &group);
         const auto list = Rd<std::uintptr_t>(x + 0x110);
         const auto n = Rd<std::uint16_t>(x + 0x118);
         for (std::uint16_t i = 0; i < n && i < 64; ++i) {
             const auto w = Rd<std::uintptr_t>(list + 8ull * i);
             const auto gd = Rd<std::uintptr_t>(Rd<std::uintptr_t>(w + 0x68) + 0x10);
+            // damage type 7 = explosion: all 12 variants of the shared table 4EE33BD6 have it, among them the grenade
+            // C24E18BF (group_thrown) and 27F25C0E (cause of the multi-deaths in the v0.1 log). Test v0.5.0 log, 21:16.
+            const std::uint8_t cls = Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C) == kDamageExplosion ? kBoom : groupCls;
             if (dump)
                 Log("waffe %08X variante %08X gruppe=%08X art=%u tabelle=%08X", hash, Rd<std::uint32_t>(w + 0x20), group,
                     Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C), gd ? Rd<std::uint32_t>(gd + 8) : 0u);
@@ -382,27 +426,28 @@ int ApplyGoreFactors(bool dump) {
         for (const Users& x : users)
             if (x.gd == gd) u = &x;
         const float factor = u->use == kBoom ? g_set.boomFactor : u->use == kGun ? g_set.bulletFactor : 1.0f;
+        const bool openTop = (u->use == kBoom && g_set.openTopBoom) || (u->use == kGun && g_set.openTopGun);
         char text[600];
         int len = 0;
+        std::int32_t strongest = 0;  // explosions: a stronger blast never gives less gore than a weaker one
         for (std::uint32_t i = 0; i < count && i < 16 && stages; ++i) {
             const std::uintptr_t s = stages + 12ull * i;
-            const std::uintptr_t gainAt = s + 8;
-            std::int32_t gain = Rd<std::int32_t>(gainAt);
-            const Scaled* known = nullptr;
-            for (const Scaled& k : g_scaled)
-                if (k.at == gainAt) known = &k;
-            const std::int32_t original = known ? known->original : gain;
-            const std::int32_t want = static_cast<std::int32_t>(original * factor + 0.5f);
-            if (factor != 1.0f && gain != want && (!known || gain == known->ours || gain == known->original) && WriteInt(gainAt, want)) {
-                if (!known) g_scaled.push_back({gainAt, original, want});
-                ++scaledNow;
-                gain = want;
-            }
+            std::uint32_t gainOrig = 0, limitOrig = 0;
+            const std::int32_t gain0 = static_cast<std::int32_t>(Current(s + 8, &gainOrig));
+            Current(s, &limitOrig);
+            const std::int32_t origGain = static_cast<std::int32_t>(gainOrig);
+            std::int32_t base = origGain;
+            if (u->use == kBoom && g_set.openTopBoom) base = strongest = origGain > strongest ? origGain : strongest;
+            const auto wantGain = static_cast<std::int32_t>(base * factor + 0.5f);
+            if (wantGain != origGain) scaledNow += Keep(s + 8, static_cast<std::uint32_t>(wantGain));
+            if (openTop && i + 1 == count) scaledNow += Keep(s, Bits(1.0e9f));  // top stage: no damage is "too strong" for gore
+            float limit = 0;
+            std::memcpy(&limit, &limitOrig, 4);
             if (dump && len < 520)
-                len += std::snprintf(text + len, sizeof(text) - len, " [%.0f %.2f %d%s]", Rd<float>(s), Rd<float>(s + 4), original,
-                                     gain != original ? "*" : "");
-        }
-        if (dump)
+                len += std::snprintf(text + len, sizeof(text) - len, " [%.0f%s %.2f %d%s]", limit, openTop && i + 1 == count ? "+" : "",
+                                     Rd<float>(s + 4), origGain, Rd<std::int32_t>(s + 8) != origGain ? "*" : "");
+            (void)gain0;
+        }        if (dump)
             Log("tabelle %08X waffen=%d klasse=%s alle_teile=%u faktor=%.1f stufen(grenze chance zuwachs):%s", name, u->weapons,
                 u->use == kBoom ? "explosion" : u->use == kGun ? "kugel" : u->use == 0 ? "-" : "gemischt", Rd<std::uint8_t>(gd + 0xC),
                 factor, len ? text : " -");
@@ -425,7 +470,7 @@ void KeepGoreFactors(std::uint32_t now) {
 
 void RestoreGoreFactors() {
     for (const Scaled& s : g_scaled)
-        if (Rd<std::int32_t>(s.at) == s.ours) WriteInt(s.at, s.original);
+        if (Rd<std::uint32_t>(s.at) == s.ours) WriteInt(s.at, static_cast<std::int32_t>(s.original));
     g_scaled.clear();
 }
 
@@ -564,7 +609,8 @@ void ScriptMain(void*) {
         for (;;) shvi::wait(1000);
     }
     ApplyCorpseWindow();
-    const bool tables = (g_set.boomFactor != 1.0f || g_set.bulletFactor != 1.0f || g_set.dumpTables) && ResolveStores();
+    const bool tables = (g_set.boomFactor != 1.0f || g_set.bulletFactor != 1.0f || g_set.dumpTables || g_set.openTopBoom ||
+                         g_set.openTopGun) && ResolveStores();
     if (!g_set.log) {
         for (;;) {
             if (tables) KeepGoreFactors(NowMs());
