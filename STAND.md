@@ -1,28 +1,33 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.4.0 – Leichen-Sperre (10 s nach dem Tod) im Spielcode auf ini-Wert, Standard: keine Grenze
+- **Version:** 0.6.0 – Leichen-Sperre aus (bestätigt v0.4), Gore-Tabellen Explosion x4 + offene Obergrenze (v0.5.2,
+  bei Granaten bisher ohne sichtbare Wirkung), Labor-Messung der Glied-Zähler (`messung_glieder=1`)
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
 Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-Byte-Wert (`cmp eax, 10000` in 0x1433AB0B0)
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
-zurück. Danach keine Kosten pro Bild (Messung nur mit log=1).
+zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
 
-## Nächster Test (v0.4.0)
+## Nächster Test (v0.6.0, Labor) – ein Lauf für alle Fragen
 
-| Prüfpunkt | Erwartete Log-Zeile | Gefunden | Kevin gesehen | Ja/Nein |
-|---|---|---|---|---|
-| Mod geladen | `better-gore: geladen v0.4.0` | | – | |
-| Patch gesetzt | `leichen-fenster: larp-image-...+0x... 10000 ms -> 2147483647 ms, gelesen 2147483647` | | – | |
-| Leiche nach >10 s | `schuss auf leiche ... tot_seit=20.0s ... (ohne mod gesperrt)` | | Teil ab? | |
-| Leistung | – | | Ruckler bei vielen Leichen? | |
+| Schritt (Kevin) | Frage | Erwartete Log-Zeile |
+|---|---|---|
+| 0 Spiel geladen | Labor an? | `glieder-labor: an, routine larp-image-...+0x...` |
+| 1 Lebendem NPC mit Schrotflinte ins Bein schießen (bis Bein ab) | Welcher Index = welches Glied? Zurücksetzen = abgetrennt? | `glieder ped=... a -> b ... zurueckgesetzt(=abgetrennt?): k` |
+| 2 Granate neben 2–3 lebende NPCs | Steigen Zähler 0–3 bei Lebenden? ragdoll? | `explosion nahe ...` / `explosion danach ... zaehler a -> b` |
+| 3 Granate auf eine Leiche | Steigt ein Glied-Zähler bei ragdoll=1? | wie 2 |
 
-## Letzter Test v0.4.0 (10.12.2026 20:47–20:55) – BESTÄTIGT
-- Patch-Zeile: `larp-image-b99f876b74d4a77f.dll+0x33AB0EF (build 1794606036) 10000 ms -> 2147483647 ms, gelesen 2147483647`.
-- Schüsse auf Leichen nach 18–246 s (6 im Log, alle „ohne mod gesperrt“). Kevin: auch nach 40 s gehen Teile ab.
-- Granate auf schon zerlegte Leiche: 1. und 2. ohne sichtbare Änderung, 3. riss viel mehr vom Bein weg (Knochen sichtbar).
-  [Vermutung] Schadenszähler je Glied erreicht erst nach 3 Granaten die Schwelle 100. Nächstes Ziel: Explosionen ~4x mehr Gore.
+Kevin merkt sich je Schritt grob: was ging ab (Bein/Arm/Hand/nichts).
+
+## Ergebnisse
+- v0.4.0 (20:47–20:55) BESTÄTIGT: Teile gehen auch nach 40 s, 126 s, 246 s noch ab.
+- v0.5.0 (21:16): wirkungslos – Granate nutzt geteilte Tabelle 4EE33BD6, als „gemischt“ übersprungen.
+- v0.5.2 (21:25): wirkungslos – 2 Granaten direkt drauf, nur eine Hand ab. Nach 2 wirkungslosen Fixes angehalten.
+- 4. Lesung (recherche-sperre.md): Bei Explosionen bekommt nur dann ein Glied den Zähler, wenn der Strahltest das
+  Physik-Objekt des Peds trifft; sonst skel_root → nichts abtrennbar. Höchstens ein Teilstück pro Explosion.
+  Tabellen ändern nur die Wahrscheinlichkeit, nicht welches Teil. [Vermutung bis v0.6-Messung]
 
 ## Verlauf der Labortests (10.12.2026)
 - v0.1 (20:05–20:13): 58 Schüsse, 31 Tode, 0 Leichen-Treffer über die Schadensspur.
@@ -31,12 +36,12 @@ zurück. Danach keine Kosten pro Bild (Messung nur mit log=1).
 - Kontrolle (20:38–20:41): Polizist: Beine ab bei 0,3 s / 4,3 s nach Tod, Hände bei 24,8 s / 28,3 s nicht → 10-s-Regel.
 
 ## Offene Punkte
-- Granaten/andere Waffen: Zufallswurf + Schwellen-Tunables 0xBC5858FB / 0xBD9934FF (Standard 100) – erst nach v0.4-Test.
+- Kein SET_PED_TO_RAGDOLL in der SDK → kein direkter Ragdoll-A/B-Test.
 - Messung erkennt nicht jeden Schuss auf Leichen (Zielen-Native), nur Anhaltspunkt.
 
 ## Nächster Schritt
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.4.0 testen: Leichen nach >10 s beschießen (Schrotflinte + andere Waffe), auf Ruckler achten | Kevin | 1 |
-| Log auswerten: Patch-Zeile, tot_seit je Schuss | Claude | 2 |
+| v0.6.0-Labor: Schritte 1–3 oben in einem Lauf | Kevin | 1 |
+| Log auswerten, Entscheidung Explosions-Weg vorlegen | Claude | 2 |
