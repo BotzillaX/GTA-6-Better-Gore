@@ -7,6 +7,15 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.7.0] - 10.12.2026
+
+### Hinzugefügt
+
+- `explosion_glieder=1` (Standard an): Verfehlt der Explosionsstrahl den Körper, nimmt das Spiel den Teil "skel_root"
+  (Körpermitte, kann nicht abgehen). Der Mod tauscht diesen einen Knochen-Hash (0x144BBDA14) gegen Arm/Bein
+  (Beine doppelt so oft), wechselnd alle 100 ms. Beim Entladen zurück. Grund: Labor v0.6.0 zeigte, dass Explosionen
+  nur Zähler 4 erhöhen.
+
 ## [0.6.0] - 10.12.2026
 
 ### Hinzugefügt
