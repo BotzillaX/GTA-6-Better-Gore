@@ -22,6 +22,16 @@
 //       [Vermutung] that it works on a corpse - that is what this lab build shows.
 // Only corpses get their damage record cleared: notwehr reads "passer-by damaged by player" of living peds (notwehr.cpp:204).
 //
+// Test v0.1 (10.12.2026 20:05-20:13, log): 58 shots, 31 deaths, but 0 corpse hits - neither by player, ped nor object.
+// So the damage record of a corpse never changes; EXPLODE_PED_HEAD was never called. v0.2 therefore:
+//   * finds "shot at a corpse" WITHOUT the damage system: on the shot frame, the camera ray (GET_GAMEPLAY_CAM_COORD /
+//     GET_GAMEPLAY_CAM_ROT(2), forward = (-sin yaw cos pitch, cos yaw cos pitch, sin pitch): trainer.hpp:819-831, in game)
+//     passing close to a corpse; and IS_PLAYER_FREE_AIMING_AT_ENTITY(GET_PLAYER_INDEX(), corpse) (index as trainer.hpp:786,
+//     native SDK :21550 corroborated) is logged next to it as a second opinion;
+//   * logs per corpse GET_ENTITY_CAN_BE_DAMAGED (trainer.hpp:2399, in game) and health at death and on every change -
+//     [Vermutung] the game makes corpses undamageable;
+//   * GET_PED_BONE_COORDS(ped, 31086) - 31086 is SKEL_Head in GTA V [Vermutung for VI]; logged against the body position.
+//
 // Off switch: delete better_gore.asi, or put "enabled=0" into <game>\shvi\better-gore.ini.
 #include <shvi/natives_full.hpp>
 #include <shvi/platform.h>
@@ -124,7 +134,10 @@ bool ReadIni(const std::string& path) {
 const char* const kNeeds[] = {"PLAYER_PED_ID", "GET_ENTITY_COORDS", "IS_ENTITY_DEAD", "IS_PED_SHOOTING",
                               "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", "GET_CURRENT_PED_WEAPON", "DOES_ENTITY_EXIST"};
 bool g_hasBone = false, g_hasClear = false, g_hasHead = false, g_hasGroup = false, g_hasCause = false, g_hasExpl = false,
-     g_hasAnyPed = false, g_hasAnyObj = false, g_hasHealth = false;
+     g_hasAnyPed = false, g_hasAnyObj = false, g_hasHealth = false, g_hasCam = false, g_hasAim = false, g_hasCanDmg = false,
+     g_hasBoneCo = false;
+constexpr int kHeadBone = 31086;  // SKEL_Head (GTA V) [Vermutung for VI]
+constexpr float kRayBody = 1.0f;  // camera ray this close to the body position counts as "shot at the corpse"
 
 // ---------------------------------------------------------------- the mod
 struct Body {
@@ -132,6 +145,7 @@ struct Body {
     bool dead = false;
     std::uint32_t deadMs = 0, seenMs = 0;
     int hits = 0, heads = 0, lastBone = -1;
+    int hp = -999, canDmg = -1;  // last logged state of the corpse
 };
 std::vector<Body> g_bodies;
 std::vector<Ref> g_buf(512);
@@ -149,6 +163,65 @@ void OnPlayerAppeared(const Ref& me) {
     Log("spieler da ped=%s", Id(me));
 }
 
+float RayDist(const Vec3& o, const Vec3& f, const Vec3& p, float* along) {  // distance of p from the ray o + t*f (|f| = 1)
+    const float vx = p.x - o.x, vy = p.y - o.y, vz = p.z - o.z;
+    const float t = vx * f.x + vy * f.y + vz * f.z;
+    *along = t;
+    const float cx = vx - t * f.x, cy = vy - t * f.y, cz = vz - t * f.z;
+    return std::sqrt(cx * cx + cy * cy + cz * cz);
+}
+
+// on the shot frame: which corpse lies on the camera ray? (the damage system reports nothing for corpses - test v0.1)
+void ShotAtCorpses(std::uint32_t now) {
+    if (!g_hasCam) return;
+    const Vec3 o = N::GET_GAMEPLAY_CAM_COORD();
+    const Vec3 r = N::GET_GAMEPLAY_CAM_ROT(2);
+    constexpr float kDeg = 3.14159265f / 180.0f;
+    const float yaw = r.z * kDeg, pitch = r.x * kDeg;
+    Vec3 f = o;
+    f.x = -std::sin(yaw) * std::cos(pitch);
+    f.y = std::cos(yaw) * std::cos(pitch);
+    f.z = std::sin(pitch);
+    const std::int32_t pidx = g_hasAim ? N::GET_PLAYER_INDEX() : -1;
+    Body* best = nullptr;
+    float bestT = 1e9f, bestBody = 0, bestHead = 0, bestHeadOff = -1;
+    bool bestAim = false;
+    for (Body& b : g_bodies) {
+        if (!b.dead || !N::DOES_ENTITY_EXIST(b.ped)) continue;
+        const Vec3 pos = Pos(b.ped);
+        float t = 0, th = 0;
+        const float dBody = RayDist(o, f, pos, &t);
+        float dHead = 99.0f, headOff = -1.0f;
+        if (g_hasBoneCo) {
+            Vec3 zero = o;
+            zero.x = zero.y = zero.z = 0.0f;
+            const Vec3 h = N::GET_PED_BONE_COORDS(b.ped, kHeadBone, zero);
+            dHead = RayDist(o, f, h, &th);
+            headOff = Dist(h, pos);
+        }
+        const bool aim = g_hasAim && N::IS_PLAYER_FREE_AIMING_AT_ENTITY(pidx, b.ped);
+        if (t < 0.0f || t > 80.0f) continue;
+        if (!(dBody < kRayBody || dHead < 0.6f || aim)) continue;
+        if (t < bestT) best = &b, bestT = t, bestBody = dBody, bestHead = dHead, bestHeadOff = headOff, bestAim = aim;
+    }
+    if (!best) return;
+    const Ref p = best->ped;
+    ++best->hits;
+    ++g_corpseHits;
+    bool called = false;
+    if (g_headOnCorpse && g_hasHead && best->heads == 0) {
+        N::EXPLODE_PED_HEAD(p, g_shotWeapon);
+        ++best->heads;
+        ++g_headCalls;
+        called = true;
+    }
+    Log("schuss auf leiche ped=%s abstand=%.1f strahl_koerper=%.2f strahl_kopf=%.2f kopf_ab_koerper=%.2f zielt=%d tot_seit=%.1fs "
+        "treffer_nr=%d kann_schaden=%d hp=%d -> kopf_platzen=%s", Id(p), bestT, bestBody, bestHead, bestHeadOff, bestAim ? 1 : 0,
+        (now - best->deadMs) / 1000.0f, best->hits, g_hasCanDmg ? (N::GET_ENTITY_CAN_BE_DAMAGED(p) ? 1 : 0) : -1,
+        g_hasHealth ? N::GET_ENTITY_HEALTH(p) : -1,
+        called ? "aufgerufen" : best->heads ? "schon_einmal" : !g_headOnCorpse ? "aus(ini)" : "native_fehlt");
+}
+
 // every frame: IS_PED_SHOOTING only holds in the frame of the shot (polizei-hilft v0.2.2 finding)
 void OnFrame(const Ref& me, std::uint32_t now) {
     if (!N::IS_PED_SHOOTING(me)) return;
@@ -160,6 +233,7 @@ void OnFrame(const Ref& me, std::uint32_t now) {
     ++g_shots;
     g_shotWeapon = CurrentWeapon(me);
     Log("schuss waffe=%08X gruppe=%08X", g_shotWeapon, g_hasGroup ? N::GET_WEAPONTYPE_GROUP(g_shotWeapon) : 0u);
+    ShotAtCorpses(now);
 }
 
 void OnTick(const Ref& me, std::uint32_t now) {
@@ -197,14 +271,25 @@ void OnTick(const Ref& me, std::uint32_t now) {
             ++g_deaths;
             bool ok = false;
             const int bone = g_hasBone ? LastBone(p, &ok) : -1;
+            b->hp = g_hasHealth ? N::GET_ENTITY_HEALTH(p) : -1;
+            b->canDmg = g_hasCanDmg ? (N::GET_ENTITY_CAN_BE_DAMAGED(p) ? 1 : 0) : -1;
             if (g_logLiving)
-                Log("tod ped=%s dist=%.1f durch_spieler=%d knochen=%d (ok=%d) ursache=%08X schuss_vor_ms=%u waffe=%08X", Id(p), d,
-                    N::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, me, true, false) ? 1 : 0, bone, ok ? 1 : 0,
-                    g_hasCause ? N::GET_PED_CAUSE_OF_DEATH(p) : 0u, now - g_lastShotMs, g_shotWeapon);
+                Log("tod ped=%s dist=%.1f durch_spieler=%d knochen=%d (ok=%d) ursache=%08X schuss_vor_ms=%u waffe=%08X kann_schaden=%d hp=%d",
+                    Id(p), d, N::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, me, true, false) ? 1 : 0, bone, ok ? 1 : 0,
+                    g_hasCause ? N::GET_PED_CAUSE_OF_DEATH(p) : 0u, now - g_lastShotMs, g_shotWeapon, b->canDmg, b->hp);
             if (g_hasClear) N::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(p);  // from here on each new damage record is a hit on the corpse
             continue;
         }
         if (!dead) continue;
+        {  // corpse state: does the game switch damage off, or does health still move?
+            const int hp = g_hasHealth ? N::GET_ENTITY_HEALTH(p) : -1;
+            const int cd = g_hasCanDmg ? (N::GET_ENTITY_CAN_BE_DAMAGED(p) ? 1 : 0) : -1;
+            if (b->hp != -999 && (hp != b->hp || cd != b->canDmg))
+                Log("leiche zustand ped=%s tot_seit=%.1fs hp %d->%d kann_schaden %d->%d schuss_vor_ms=%u", Id(p), (now - b->deadMs) / 1000.0f,
+                    b->hp, hp, b->canDmg, cd, now - g_lastShotMs);
+            b->hp = hp;
+            b->canDmg = cd;
+        }
         // a corpse: did anything damage it since the last look?
         const bool byMe = N::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, me, true, false);
         const bool byPed = !byMe && g_hasAnyPed && N::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED(p);
@@ -278,9 +363,14 @@ void ScriptMain(void*) {
     g_hasAnyPed = shvi::native_exists("HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED");
     g_hasAnyObj = shvi::native_exists("HAS_ENTITY_BEEN_DAMAGED_BY_ANY_OBJECT");
     g_hasHealth = shvi::native_exists("GET_ENTITY_HEALTH");
+    g_hasCam = shvi::native_exists("GET_GAMEPLAY_CAM_COORD") && shvi::native_exists("GET_GAMEPLAY_CAM_ROT");
+    g_hasAim = shvi::native_exists("IS_PLAYER_FREE_AIMING_AT_ENTITY") && shvi::native_exists("GET_PLAYER_INDEX");
+    g_hasCanDmg = shvi::native_exists("GET_ENTITY_CAN_BE_DAMAGED");
+    g_hasBoneCo = shvi::native_exists("GET_PED_BONE_COORDS");
     Log("gestartet (radius %.0f m, kopf_bei_leiche=%d, log_lebende=%d) natives: knochen=%d loeschen=%d kopf=%d gruppe=%d ursache=%d "
-        "explosion=%d any_ped=%d any_obj=%d hp=%d", g_radius, g_headOnCorpse ? 1 : 0, g_logLiving ? 1 : 0, g_hasBone, g_hasClear, g_hasHead,
-        g_hasGroup, g_hasCause, g_hasExpl, g_hasAnyPed, g_hasAnyObj, g_hasHealth);
+        "explosion=%d any_ped=%d any_obj=%d hp=%d kamera=%d zielen=%d kann_schaden=%d knochen_pos=%d", g_radius, g_headOnCorpse ? 1 : 0,
+        g_logLiving ? 1 : 0, g_hasBone, g_hasClear, g_hasHead, g_hasGroup, g_hasCause, g_hasExpl, g_hasAnyPed, g_hasAnyObj, g_hasHealth,
+        g_hasCam, g_hasAim, g_hasCanDmg, g_hasBoneCo);
 
     std::uint32_t lastTick = 0;
     bool hadPed = false;
