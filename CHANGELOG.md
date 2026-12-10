@@ -7,6 +7,26 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.9.0] - 10.12.2026
+
+### Hinzugefügt
+
+- `fahrzeug_x3=1`: Der spieleigene Fahrzeug-Abrisswurf (0x1426D8291, Chance 0,25 bis 0,95 je Aufprall) liest statt der
+  Konstante 1/32767 die vorhandene Konstante 1e-5 – jede Chance zählt ×3,05. Kugeln und Explosionen haben dort Chance 0
+  und bleiben unberührt (6. Lesung, nachgeprüft).
+- `explosion_ganze_glieder=1`: Explosionen treffen nur Oberschenkel/Oberarm (ganzes Glied).
+
+### Entfernt
+
+- v0.8-Fahrzeug-Gore (`fahrzeug_gore`, `fahrzeug_ab_kmh`): wirkungslos im Test 22:13–22:15.
+
+## [0.8.0] - 10.12.2026
+
+### Hinzugefügt
+
+- `explosion_reichweite=3`, `explosion_chance=2`, `gore_explosion=8`. Die Stufengrenze ist die Entfernung zur
+  Explosionsmitte in m (6. Lesung).
+
 ## [0.7.0] - 10.12.2026
 
 ### Hinzugefügt

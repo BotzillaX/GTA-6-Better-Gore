@@ -182,3 +182,73 @@ Schrotflinte auf Leichen: Treffer unter 10 s nach dem Tod vs. über 10 s (Mod lo
 - Knochen-Hashes = joaat(Name), alle als Konstanten im Code: skel_l_calf AF6F89C0, skel_r_calf D1BD2D01, skel_l_thigh
   3314F242, skel_r_thigh 364E7F26, skel_l_forearm 052EA8FA, skel_r_forearm B409B89D, skel_l_upperarm 3363E579,
   skel_r_upperarm 0295D8F8 (z. B. Liste 0x1417A4CD0ff.).
+
+## 6. Lesung: Glied-Bits H+0xA, E+0x40, Fahrzeug-Abriss (10.12.2026)
+(capstone + pefile, Wegwerf-Skripte gelöscht. Nur gelesen.)
+
+### Belegt (im Code gesehen)
+**H+0xA (Glied-Bits)** – drei Schreiber, alle im Aufbau 0x14172B5C0 → 0x14128F0B0 → 0x14128F700 (H = r8/rsi):
+- **0x1426D0AE0** (Aufruf 0x14128F907, Args E, H): nur wenn `!(E+0x10 & 2)` und `0x140DBC1B0(Schadensart, 0)` wahr
+  (0x1426D0B3E). 0x140DBC1B0 = `(t & ~2) == 4 || (t == 5 && !flag)` → **nur Schadensart 4, 5, 6**; **7 (Explosion) nie**.
+  Dann `H+0x48 = [E+0x68]` (0x1426D0B0C, überschreibt den Wert aus 0x14172B5C0; E+0x68 = info+0x1C8) und Tag-Abfrage am
+  getroffenen Teil (vtable+0x68 des Objekts [0x14A9B33C0]), else-if-Kette: 0x4D03E6F8 → Bit 2, 0x4CFCCF7C → Bit 1,
+  0x9D3BFA5C → Bit 8, 0x85FF402F → Bit 4 (`or [rbx+0xA],cl` 0x1426D0E0B). Danach H+9 Bit 0x20/0x10 (Tag 0x53B8144E),
+  `[r8] |= 4` bei Tag 0xF534A97E.
+- **0x141F9DFE0** (Aufruf 0x14128F96A): Knochen-Hash des Teils [E+0x68] (0x140302820): skel_l_upperarm/l_forearm/
+  **SKEL_L_HAND (A49BBD43)** → Bit 1; skel_r_upperarm/r_forearm/**SKEL_R_HAND (B35ABA83)** → Bit 2; Bedingung
+  Schadensart 4/5/6 (0x140DBC1B0) und `[0x1406B8D70(0x144FAB120(ped))+0x31] == 1`. Setzt zusätzlich **H+0xC Bit 0**
+  (= Wahrscheinlichkeit 1,0), H+0xB |= 0x10.
+- 0x1426D22A0 (0x1426D2390) setzt nur H+0xA Bit 0x20 (nicht 1/2/4/8).
+**Teilstück-Nummern** (0x141A99A80, Tag → Teilstück): 3 = 4CFCCF7C, 4 = 72756AF6, 5 = 8F1C3F76 | 6 = 4D03E6F8, 7 = 23396E61,
+8 = 0A143295 | 9 = 85FF402F, 10 = D203C972, 11 = 6E61B8F5 | 12 = 9D3BFA5C, 13 = 2371BF1D, 14 = 14673419; 1 = 9F385242 (Kopf).
+→ 3/6/9/12 = jeweils das **oberste (rumpfnahe) Teilstück** der vier Gliedmaßen. Bit 1 = **linker Arm** (Glied 0),
+Bit 2 = **rechter Arm** (Glied 1) (aus den Knochen-Hashes in 0x141F9DFE0). Bit 4/8 = Beine (Glied 2/3).
+Die Bits fügen also das Teilstück hinzu, **auf dem der Treffer liegt**, wenn es selbst ein Glied-Ansatz ist – keine
+„zusätzlichen“ Glieder.
+**E+0x40 = Entfernung (m), nicht Schaden:**
+- 0x14172B530 schreibt E+0x40 (6. Arg von 0x14172B3D0). Explosion 0x144BBD8D0: Wert aus 0x141091AD0 =
+  `|Punkt − info+0x1D0|` (rsqrt-Newton), E+0x44 = Entfernung / [info+0x6C] (Radius). 0x14172B160: ebenfalls
+  `|info+0x1D0 − Ped-Pos|`. 16 von 17 Aufrufern von 0x141F9ED70 übergeben **FLT_MAX** (0x7F7FFFFF).
+- 0x1417AB9F0: kein Eintrag mit Grenze > Wert → **0** (0x1417ABA34). Gore-Stufen = **Reichweiten-Stufen**; FLT_MAX → Zuwachs 0.
+- Schaden steht in **E+0x70** (= info+0x1F8, 0x14152DA2F; Kollisionen übergeben 1000,0 = 0x447A0000, 0x14382A886).
+  Korrektur zu Lesung 2: „E+0x40 = Schaden“ war falsch.
+**Fahrzeug-Abriss läuft doch in 0x1426D7BA0:**
+- Waffe beim Zusammenstoß: 0x143BAF0C0 (aus Kollisions-Handler 0x1438289A0, 0x143828EED): Gegner-Typ `[e+0x30]==2`
+  → **0x2335D2E1**, sonst 0x4C9EF866 (0x143BAF341).
+- Zähler können sich dabei **nicht** bewegen: [W+0x68] = 0 → 0x1417AB9F0 gibt 0 zurück (0x1417AB9F3) → `add 0`.
+  Unsere Zähler-Messung beweist also **nicht**, dass 0x1426D7BA0 nicht lief.
+- 0x1426D8260 `call 0x1426DFFE0` = eigene Fahrzeug-Wahrscheinlichkeit, nur für Waffe 0xCEF2385B / **0x2335D2E1** /
+  0x4C9EF866 (0x1426E0055). Bedingungen: info+0x230 & 0xE; kein Ausschluss über 0x144DB7B80→0x1401781C0;
+  `[info+0x1F8] > 1,0`; info+0x230 & 0x10 (Treffer-Teil vorhanden); 0x1450F21C0(ped) ≠ 0. Formel mit x = [info+0x324]:
+  `x ≤ 35 → p = 0,25`; sonst `p = 0,5 + 0,45 · min(1, (x − 35) / 465)` (Konstanten 35,0 @0x14615BC14, 0,00215 / −0,0753,
+  0,45, 0,5, 0,25 @0x146159CA4).
+- Wurf (0x1426D8269–0x1426D82A7): nur wenn `dil == 1`; `r = (LCG & 0x7FFF) · (1/32767)` (0x14615A2AC);
+  `p > r` → Abriss. dil = `(0x141365D70(ped) ≥ 5) && !Masken-Bit 36 && [rsp+0x46]`.
+- Abriss: Teil H+0x48 ohne Tag 0x169C62D9 → `0x1433A8D00(Maske, H+0x48, 0, 1)` (0x1426D8506); mit Tag 0x169C62D9 →
+  Bein-Teilstück 0x13 oder 0x15 je nach näherer Wade (skel_r_calf D1BD2D01 / skel_l_calf AF6F89C0, 0x1426D86DB).
+- Signaturen (je 1 Treffer im ganzen Image geprüft):
+  - Fahrzeug-Wurf: `81 E1 FF 7F 00 00 C5 F2 2A C1 C5 FA 59 05 09 20 A8 03 C5 F8 2E F8 0F 86` (0x1426D8291), disp32 bei +14
+    (0x1426D829F), nächster Befehl 0x1426D82A3.
+  - p-Grundwert 0,25: `C5 FA 10 05 ?? ?? ?? ?? C5 F8 28 74 24 30 48 83 C4 48 5B 5F 5E 41 5E C3` (0x1426E010F), disp32 bei +4,
+    nächster Befehl 0x1426E0117.
+  - Waffen-Prüfung: `3D 5B 38 F2 CE 74 07 3D E1 D2 35 23 75 0E` (0x1426E0055).
+**Andere Aufrufer von 0x1433A8E00/0x1433A8D00** (geprüft, kein Fahrzeugweg): 0x144C93E10 (Bitliste [x+0x30], vtable
+0x14670C4B0, Befehl/Netz), 0x144BC47B0 (verzögerte Aufträge, info+0x81 Bit 0x10), 0x141E47340 (Kopf-Explosion bei
+Kugel-Waffen, Wahrscheinlichkeit 0x1432EEB00).
+
+### Vermutung
+- x = [info+0x324] = Aufprall-Stärke (Impuls/Masse-Wert) → schwere Fahrzeuge > 35 → höhere p (Panzer „fast immer“).
+  Schreiber nicht gefunden.
+- dil-Bedingung (`0x141365D70 ≥ 5`) = Ped liegt schon/ist Ragdoll → erklärt „langsam überfahren ja, Anfahren 40–90 km/h nie“.
+- Bit 4 = linkes Bein, Bit 8 = rechtes Bein (Symmetrie zu den Armen, Tag-Namen nicht geknackt).
+- Entity-Typ 2 = Fahrzeug, 0xCEF2385B / 0x4C9EF866 = weitere Kollisionsarten (Namen nicht geknackt).
+
+### Empfehlung (Kevin entscheidet)
+- **Fahrzeug ×3 (eine 4-Byte-Änderung, nur Fahrzeug/Objekt-Kollisionen):** disp32 bei 0x1426D829F `09 20 A8 03` →
+  `CD BB A8 03` (zeigt auf vorhandene .rdata-Konstante 1e-5 @0x146163E70 statt 1/32767). Wurf-Wert dann 0…0,328 statt 0…1
+  → jede p wird ×3,05 (ab p ≥ 0,33 immer). Vorher prüfen: Bytes == Original. Rückweg: Original zurückschreiben.
+  Preis/Risiko: `.text` schreiben (VirtualProtect), Code-Integritätsprüfung nicht untersucht; wirkt nicht auf Kugeln/Explosionen.
+- Alternative nur für „leichte“ Fahrzeuge (x ≤ 35): disp32 bei 0x1426E0113 `8D 9B A7 03` → `AD 9B A7 03` (0,25 → 0,75 @0x146159CC4).
+- **Explosion + Glied-Bits:** kein Datenweg. Bits kommen nur aus Tag/Knochen des getroffenen Teils und sind für
+  Schadensart 7 im Code gesperrt (0x1426D0B3E). Explosion trifft ohnehin skel_root. Nur-Explosion ginge nur mit Code-Höhle
+  [eigene Lösung] – nicht empfohlen.

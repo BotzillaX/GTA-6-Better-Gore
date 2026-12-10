@@ -27,9 +27,11 @@
 //   Blasts hit limbs (v0.7): a blast whose ray misses the body gets the part "skel_root" from the game, which never comes
 //   off - lab v0.6.0 proved it (only counter 4 rose). The mod swaps that bone hash for an arm/leg bone, changing every
 //   100 ms (ini explosion_glieder). See "explosions hit a limb" below.
-//   v0.8 (Kevin: grenade 1 m away often did nothing; vehicles never): explosion tables get their stage limits x3
-//   (explosion_reichweite) and chances x2 (explosion_chance), gain x8. Vehicle hits (damage type 17) have no gore
-//   profile at all; from 40 km/h on (fahrzeug_ab_kmh) the mod lends them one. See "Vehicles (v0.8)" below.
+//   v0.8 (Kevin: grenade 1 m away often did nothing): explosion tables get their stage limits x3 (explosion_reichweite;
+//   the limit is the distance in m to the blast centre, 6. Lesung) and chances x2 (explosion_chance), gain x8.
+//   v0.9 vehicles: run-over limbs come from the game's own vehicle roll in the gore decision (p 0.25 .. 0.95 by impact,
+//   6. Lesung). The mod makes that roll 3x easier (ini fahrzeug_x3). The v0.8 idea (lend vehicles a gore table) did
+//   nothing in the game (log 22:13-22:15) and is gone.
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -93,13 +95,13 @@ struct Settings {
     float boomFactor = 8.0f;    // gore_explosion: gore counter gain of throwables / heavy weapons (1 = game original)
     float boomRange = 3.0f;     // explosion_reichweite: stage limits of explosion tables x this (1 = game original)
     float boomChance = 2.0f;    // explosion_chance: stage chances of explosion tables x this, at most 1.0
-    bool carGore = true;        // fahrzeug_gore: the player's vehicle hits with gore from carKmh on
-    float carKmh = 40.0f;       // fahrzeug_ab_kmh
+    bool carX3 = true;          // fahrzeug_x3: the game's vehicle limb roll 3x as likely
     float bulletFactor = 1.0f;  // gore_kugeln: gore counter gain of all other guns (1 = game original)
     bool dumpTables = true;     // tabellen_log: write every gore table into the log once
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
     bool openTopGun = false;    // obergrenze_offen_kugeln: same for gun tables
     bool blastLimbs = true;     // explosion_glieder: blasts that miss the body hit an arm/leg instead of the body root
+    bool wholeLimbs = true;     // explosion_ganze_glieder: only thigh / upper arm (whole limb) instead of calf / forearm too
     bool limbLab = false;       // messung_glieder: log the limb counters of peds nearby (lab v0.6, needs log=1)
 };
 Settings g_set;
@@ -134,9 +136,8 @@ void ReadIni(const std::string& path) {
              "# Explosionen: Reichweite der Gore-Stufen mal X und Chance je Stufe mal X (hoechstens 100 %). 1 = Original.\n"
              "explosion_reichweite=3\n"
              "explosion_chance=2\n"
-             "# Fahrzeuge: Wer mit dem eigenen Fahrzeug ab fahrzeug_ab_kmh jemanden trifft, kann Glieder abreissen. 0 = aus.\n"
-             "fahrzeug_gore=1\n"
-             "fahrzeug_ab_kmh=40\n"
+             "# Fahrzeuge: Glieder reissen beim Ueberfahren 3x so leicht ab (schwere Fahrzeuge weiter oefter). 0 = Original.\n"
+             "fahrzeug_x3=1\n"
              "gore_kugeln=1\n"
              "# Obergrenze: Jede Gore-Stufe gilt nur bis zu einem Schaden. Ist ein Treffer staerker als die hoechste Stufe,\n"
              "# gibt das Spiel GAR KEIN Gore (Granate direkt am Koerper!). 1 = hoechste Stufe gilt auch fuer staerkere Treffer.\n"
@@ -147,6 +148,8 @@ void ReadIni(const std::string& path) {
              "# explosion_glieder=1: Explosionen treffen Arme/Beine statt nur die Koerpermitte (die kann nicht abgehen).\n"
              "# 0 = wie im Originalspiel\n"
              "explosion_glieder=1\n"
+             "# explosion_ganze_glieder=1: nur Oberschenkel/Oberarm (ganzes Glied ab), 0 = auch Unterschenkel/Unterarm\n"
+             "explosion_ganze_glieder=1\n"
              "# messung_glieder=1: Glied-Zaehler der NPCs im Umkreis ins shvi.log (Labor, braucht log=1)\n"
              "messung_glieder=0\n";
         return;
@@ -163,9 +166,9 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("obergrenze_offen_kugeln=", 0) == 0) g_set.openTopGun = line.substr(24, 1) != "0";
         else if (line.rfind("explosion_reichweite=", 0) == 0) g_set.boomRange = static_cast<float>(std::atof(line.c_str() + 21));
         else if (line.rfind("explosion_chance=", 0) == 0) g_set.boomChance = static_cast<float>(std::atof(line.c_str() + 17));
-        else if (line.rfind("fahrzeug_gore=", 0) == 0) g_set.carGore = line.substr(14, 1) != "0";
-        else if (line.rfind("fahrzeug_ab_kmh=", 0) == 0) g_set.carKmh = static_cast<float>(std::atof(line.c_str() + 16));
+        else if (line.rfind("fahrzeug_x3=", 0) == 0) g_set.carX3 = line.substr(12, 1) != "0";
         else if (line.rfind("explosion_glieder=", 0) == 0) g_set.blastLimbs = line.substr(18, 1) != "0";
+        else if (line.rfind("explosion_ganze_glieder=", 0) == 0) g_set.wholeLimbs = line.substr(24, 1) != "0";
         else if (line.rfind("messung_glieder=", 0) == 0) g_set.limbLab = line.substr(16, 1) != "0";
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
@@ -173,7 +176,6 @@ void ReadIni(const std::string& path) {
     g_set.bulletFactor = clampFactor(g_set.bulletFactor);
     g_set.boomRange = (g_set.boomRange >= 0.5f && g_set.boomRange <= 10.0f) ? g_set.boomRange : 1.0f;
     g_set.boomChance = (g_set.boomChance > 0.0f && g_set.boomChance <= 10.0f) ? g_set.boomChance : 1.0f;
-    if (g_set.carKmh < 0.0f || g_set.carKmh > 400.0f) g_set.carKmh = 40.0f;
     if (g_set.windowS < -1) g_set.windowS = -1;
     if (g_set.windowS > 2000000) g_set.windowS = -1;  // > ~23 days: same as no limit
 }
@@ -334,6 +336,12 @@ constexpr std::uint32_t kLimbBones[] = {0xAF6F89C0u /*skel_l_calf*/, 0xD1BD2D01u
                                         0x364E7F26u /*skel_r_thigh*/, 0xAF6F89C0u, 0xD1BD2D01u, 0x3314F242u, 0x364E7F26u,
                                         0x052EA8FAu /*skel_l_forearm*/, 0xB409B89Du /*skel_r_forearm*/,
                                         0x3363E579u /*skel_l_upperarm*/, 0x0295D8F8u /*skel_r_upperarm*/};
+// v0.9 "whole limbs" (ini explosion_ganze_glieder, Kevin: grenade effect x2): only the limb bones next to the body
+// (thigh / upper arm). The game's own limb pieces 3/6/9/12 are "the first piece of each limb next to the torso"
+// (table 0x141A99A80, 6. Lesung) - what comes off at the thigh is the whole leg [Vermutung, the test shows it].
+constexpr std::uint32_t kWholeLimbBones[] = {0x3314F242u /*skel_l_thigh*/, 0x364E7F26u /*skel_r_thigh*/,
+                                             0x3314F242u, 0x364E7F26u, 0x3363E579u /*skel_l_upperarm*/,
+                                             0x0295D8F8u /*skel_r_upperarm*/};
 std::uint32_t NowMs();
 volatile LONG* g_blastBone = nullptr;
 DWORD g_blastBoneProt = 0;
@@ -360,7 +368,8 @@ void RotateBlastLimb(std::uint32_t now) {
     if (!g_blastBone || now - g_blastBoneMs < 100) return;
     g_blastBoneMs = now;
     g_rng ^= g_rng << 13, g_rng ^= g_rng >> 17, g_rng ^= g_rng << 5;
-    const std::uint32_t bone = kLimbBones[g_rng % (sizeof(kLimbBones) / sizeof(kLimbBones[0]))];
+    const std::uint32_t bone = g_set.wholeLimbs ? kWholeLimbBones[g_rng % (sizeof(kWholeLimbBones) / sizeof(kWholeLimbBones[0]))]
+                                                : kLimbBones[g_rng % (sizeof(kLimbBones) / sizeof(kLimbBones[0]))];
     InterlockedExchange(g_blastBone, static_cast<LONG>(bone));
     FlushInstructionCache(GetCurrentProcess(), const_cast<LONG*>(g_blastBone), 4);
 }
@@ -372,6 +381,43 @@ void RestoreBlastLimbs() {
     DWORD dummy = 0;
     VirtualProtect(const_cast<LONG*>(g_blastBone), 4, g_blastBoneProt, &dummy);
     g_blastBone = nullptr;
+}
+
+// ---------------------------------------------------------------- vehicle limb roll x3 (v0.9, ini fahrzeug_x3)
+// Read 10.12.2026 (recherche-sperre.md "6. Lesung", checked again by hand): in the gore decision the game asks
+// 0x1426DFFE0 for a limb chance p. It returns 0 for every weapon except the three impact "weapons" CEF2385B,
+// 2335D2E1 (cause of death of every run-over ped in the v0.7/v0.8 logs) and 4C9EF866: then p = 0.25 for a weak impact,
+// 0.5 .. 0.95 for strong ones (info+0x324 > 35, heavier vehicles). Then at 0x1426D8291:
+//     and ecx,7FFF; vcvtsi2ss; vmulss xmm0, [1/32767]; vucomiss p, xmm0; jbe <no limb>
+// The mod lets the vmulss read a constant that already exists in the game, 1e-5 (0x146163E70), instead of
+// 1/32767 (0x14615A2AC): the roll runs 0 .. 0.328 instead of 0 .. 1, every p counts 3.05x (p >= 0.33 always).
+// Bullets and blasts have p = 0 and stay "never" (0 > roll is false). Change = the disp32 of that one instruction,
+// written once at start like the corpse window; both constants checked first. [eigene Lösung]
+constexpr const char* kSigCarRoll = "81 E1 FF 7F 00 00 C5 F2 2A C1 C5 FA 59 05 ?? ?? ?? ?? C5 F8 2E F8 0F 86";
+constexpr int kCarRollDisp = 14;
+constexpr std::int32_t kCarRollMove = 0x146163E70 - 0x14615A2AC;  // from the 1/32767 constant to the 1e-5 constant
+Patch g_carRoll;
+void ApplyCarRoll() {
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigCarRoll, &hit);
+    if (hits != 1) return Log("fahrzeug-x3: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* disp = hit + kCarRollDisp;
+    const std::int32_t before = ReadImm(disp);
+    float oldK = 0, newK = 0;
+    std::memcpy(&oldK, RipTarget(disp, 4), 4);
+    std::memcpy(&newK, RipTarget(disp, 4) + kCarRollMove, 4);
+    if (std::fabs(oldK * 32767.0f - 1.0f) > 1e-4f || std::fabs(newK - 1.0e-5f) > 1e-9f)
+        return Log("fahrzeug-x3: FEHLER konstanten %g / %g unerwartet - nichts geaendert", oldK, newK);
+    if (!WriteImm(disp, before + kCarRollMove)) return Log("fahrzeug-x3: FEHLER schreiben nicht erlaubt - nichts geaendert");
+    g_carRoll.imm = disp;
+    g_carRoll.original = before;
+    Log("fahrzeug-x3: an, %ls+0x%llX wurf x1/32767 -> x1e-5 (chance x%.2f)", g_mod.name,
+        static_cast<unsigned long long>(disp - g_mod.base), oldK / newK);
+}
+void RestoreCarRoll() {
+    if (!g_carRoll.imm) return;
+    WriteImm(g_carRoll.imm, g_carRoll.original);
+    g_carRoll.imm = nullptr;
 }
 
 // ---------------------------------------------------------------- gore strength per weapon class
@@ -407,26 +453,6 @@ constexpr std::uint32_t kGunGroups[] = {0x18D5FA97u /*pistol*/, 0x33431399u /*sh
 
 std::uintptr_t g_weaponGlobal = 0, g_goreGlobal = 0, g_poolGlobal = 0;
 
-// Vehicles (v0.8): the weapon variants with damage type 17 (2335D2E1 = cause of death of every run-over ped in the v0.7
-// log, and CEF2385B) have NO gore profile ([W+0x68] -> table 0), so the gain lookup 0x1417AB9F0 returns 0 (it tests the
-// profile for null first). The mod lends them the profile of table FC160F9A ([10 1.0 100] [20 0.7 75] [60 0.35 34]
-// [120 0.1 34], used by 3 guns) while the player drives at fahrzeug_ab_kmh or faster, and gives the original back below.
-// [eigene Lösung] - one aligned pointer per variant, through WriteProcessMemory. Which key the stages use (distance or
-// damage) is not read yet [Vermutung]: the lab log shows it.
-constexpr std::uint32_t kDamageVehicle = 17, kCarTable = 0xFC160F9Au;
-struct CarWeapon { std::uintptr_t w, original; };
-std::vector<CarWeapon> g_carWeapons;
-std::uintptr_t g_carProfile = 0;
-bool g_carOn = false;
-bool WritePtr(std::uintptr_t a, std::uintptr_t v) {
-    SIZE_T done = 0;
-    return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<LPVOID>(a), &v, 8, &done) && done == 8;
-}
-void SetCarGore(bool on) {
-    if (on == g_carOn || !g_carProfile) return;
-    for (const CarWeapon& c : g_carWeapons) WritePtr(c.w + 0x68, on ? g_carProfile : c.original);
-    g_carOn = on;
-}
 
 struct Scaled {
     std::uintptr_t at;  // address of a 4-byte table value we changed
@@ -525,14 +551,6 @@ int ApplyGoreFactors(bool dump) {
             if (dump)
                 Log("waffe %08X variante %08X gruppe=%08X art=%u tabelle=%08X", hash, Rd<std::uint32_t>(w + 0x20), group,
                     Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C), gd ? Rd<std::uint32_t>(gd + 8) : 0u);
-            const auto profile = Rd<std::uintptr_t>(w + 0x68);
-            if (gd && Rd<std::uint32_t>(gd + 8) == kCarTable) g_carProfile = profile;
-            if (!gd && Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C) == kDamageVehicle) {
-                bool known = false;
-                for (const CarWeapon& c : g_carWeapons)
-                    if (c.w == w) known = true;
-                if (!known) g_carWeapons.push_back({w, profile});
-            }
             if (!gd) continue;
             Users& u = userOf(gd);
             u.use |= cls;
@@ -609,20 +627,6 @@ void RestoreGoreFactors() {
     g_scaled.clear();
 }
 
-// every 100 ms: player's vehicle fast enough? (IS_PED_IN_ANY_VEHICLE / GET_VEHICLE_PED_IS_USING / GET_ENTITY_SPEED in m/s:
-// polizei_hilft.cpp:269/684/271, in game). The natives are checked once in ScriptMain (g_carNatives).
-std::uint32_t g_carMs = 0;
-float g_carKmhNow = 0;
-bool g_carNatives = false;
-void CarTick(const Ref& me, std::uint32_t now) {
-    if (!g_set.carGore || !g_carNatives || g_carWeapons.empty() || now - g_carMs < 100) return;
-    g_carMs = now;
-    g_carKmhNow = N::IS_PED_IN_ANY_VEHICLE(me, false, false, false)
-                      ? N::GET_ENTITY_SPEED(N::GET_VEHICLE_PED_IS_USING(me, false)) * 3.6f : 0.0f;
-    const bool want = g_carKmhNow >= g_set.carKmh;
-    if (want != g_carOn && g_set.log) Log("fahrzeug-gore %s bei %.0f km/h", want ? "an" : "aus", g_carKmhNow);
-    SetCarGore(want);
-}
 
 // ---------------------------------------------------------------- measurement (ini log=1)
 std::uint32_t NowMs() {
@@ -844,9 +848,9 @@ void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
         int len = 0;
         for (int k = 0; k < 7; ++k)
             if (c[k] < st->c[k]) len += std::snprintf(reset + len, sizeof(reset) - len, "%d ", k);
-        Log("glieder ped=%s %s -> %s tot=%d ragdoll=%d leben=%d dist=%.1f schuss_vor_ms=%u explosion_vor_ms=%u fahrzeug_kmh=%.0f zurueckgesetzt(=abgetrennt?): %s",
+        Log("glieder ped=%s %s -> %s tot=%d ragdoll=%d leben=%d dist=%.1f schuss_vor_ms=%u explosion_vor_ms=%u zurueckgesetzt(=abgetrennt?): %s",
             Id(p), Row(st->c), Row(c), N::IS_ENTITY_DEAD(p) ? 1 : 0, N::IS_PED_RAGDOLL(p) ? 1 : 0, N::GET_ENTITY_HEALTH(p),
-            std::sqrt(Dist2(p, me)), g_lastShotMs ? now - g_lastShotMs : 0u, g_blastMs ? now - g_blastMs : 0u, g_carKmhNow, len ? reset : "-");
+            std::sqrt(Dist2(p, me)), g_lastShotMs ? now - g_lastShotMs : 0u, g_blastMs ? now - g_blastMs : 0u, len ? reset : "-");
         std::memcpy(st->c, c, sizeof(c));
     }
     for (std::size_t i = 0; i < g_limbs.size();)
@@ -883,7 +887,6 @@ void MeasureLoop() {
         }
         KeepGoreFactors(now);
         RotateBlastLimb(now);
-        if (Valid(me)) CarTick(me, now);
         shvi::wait(0);
     }
 }
@@ -897,8 +900,8 @@ void ScriptMain(void*) {
         for (;;) shvi::wait(1000);
     }
     Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f, explosion_reichweite=%.1f, "
-        "explosion_chance=%.1f, fahrzeug_gore=%d ab %.0f km/h)", g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor,
-        g_set.bulletFactor, g_set.boomRange, g_set.boomChance, g_set.carGore ? 1 : 0, g_set.carKmh);
+        "explosion_chance=%.1f, fahrzeug_x3=%d)", g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor,
+        g_set.bulletFactor, g_set.boomRange, g_set.boomChance, g_set.carX3 ? 1 : 0);
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
     if (!FindGameModule(build, &g_mod)) {
         Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
@@ -906,20 +909,16 @@ void ScriptMain(void*) {
     }
     ApplyCorpseWindow();
     const bool tables = (g_set.boomFactor != 1.0f || g_set.bulletFactor != 1.0f || g_set.dumpTables || g_set.openTopBoom ||
-                         g_set.openTopGun || g_set.boomRange != 1.0f || g_set.boomChance != 1.0f || g_set.carGore) &&
+                         g_set.openTopGun || g_set.boomRange != 1.0f || g_set.boomChance != 1.0f) &&
                         ResolveStores();
-    g_carNatives = shvi::native_exists("IS_PED_IN_ANY_VEHICLE") && shvi::native_exists("GET_VEHICLE_PED_IS_USING") &&
-                   shvi::native_exists("GET_ENTITY_SPEED");
-    if (g_set.carGore && !g_carNatives) Log("fahrzeug-gore: FEHLER natives fehlen - aus");
+    if (g_set.carX3) ApplyCarRoll();
     if (g_set.blastLimbs) ApplyBlastLimbs();
     if (!g_set.log) {
         for (;;) {
             const std::uint32_t now = NowMs();
             if (tables) KeepGoreFactors(now);
             RotateBlastLimb(now);
-            const Ref me = N::PLAYER_PED_ID();
-            if (Valid(me)) CarTick(me, now);
-            shvi::wait(g_blastBone || g_set.carGore ? 100 : 1000);
+            shvi::wait(g_blastBone ? 100 : 1000);
         }
     }
     g_limbLab = g_set.limbLab;
@@ -940,5 +939,5 @@ extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
     RestoreCorpseWindow();  // the game gets its original 10 s back
     RestoreGoreFactors();   // and its original gore tables
     RestoreBlastLimbs();    // and skel_root for blasts
-    SetCarGore(false);      // and the vehicles' empty gore profile
+    RestoreCarRoll();       // and its vehicle roll
 }
