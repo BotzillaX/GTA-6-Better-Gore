@@ -169,3 +169,16 @@ Schrotflinte auf Leichen: Treffer unter 10 s nach dem Tod vs. über 10 s (Mod lo
 - Erst messen: C+0x118..0x130 der Peds im Umkreis vor/nach der Granate loggen. Erwartung: lebend kein Glied 0–3 wächst.
 - Kleinster Test ohne Code-Patch [Vermutung]: Ped kurz vor der Explosion ragdollen (SET_PED_TO_RAGDOLL) – wenn dann Glieder
   abgehen, ist die Strahl-Erklärung bestätigt. Preis: Ragdoll vor der Explosion verändert das Spielgefühl.
+
+## 5. Lesung: woher „skel_root“ bei Explosionen kommt (10.12.2026)
+(capstone + pefile, Wegwerf-Skript gelöscht.) Messung v0.6.0 vorher: Explosionen erhöhten nur Zähler 4, nie 0–3.
+- 0x144BBD9EA–0x144BBDA24: `rbp = info+0x1C8` (Treffer-Teil); ist er „kein Teil“ (`bzhi 48 Bit == 0xFFFF00000000`), ruft
+  das Spiel `0x14016A100(&out, r15, 0x6686685C)` (`41 B8 5C 68 86 66` = `mov r8d, joaat("skel_root")`) und schreibt das
+  Ergebnis nach info+0x1C8. → Bone-Hash → Teil-Handle. Mit anderem Bone-Hash bekommt die Explosion dieses Teil.
+- Erreichbar: nur per `jmp` aus 0x1418B0290 (+0x60); 0x1418B0290 wird gerufen von 0x14025335F (jmp, Explosionsweg
+  0x140253310) und 0x1418B0150 (call, Bedeutung offen [Vermutung: weiterer Schadensweg]).
+- Signatur (1 Treffer im ganzen Image): `48 B9 00 00 00 00 FF FF 00 00 C4 E2 F8 F5 C5 48 39 C8 75 ?? 48 8D AC 24 ?? ?? ?? ??
+  4C 89 FA 41 B8 5C 68 86 66`, imm32 bei +33 (0x144BBDA14, 4-Byte-ausgerichtet).
+- Knochen-Hashes = joaat(Name), alle als Konstanten im Code: skel_l_calf AF6F89C0, skel_r_calf D1BD2D01, skel_l_thigh
+  3314F242, skel_r_thigh 364E7F26, skel_l_forearm 052EA8FA, skel_r_forearm B409B89D, skel_l_upperarm 3363E579,
+  skel_r_upperarm 0295D8F8 (z. B. Liste 0x1417A4CD0ff.).

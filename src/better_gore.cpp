@@ -24,6 +24,9 @@
 //   Same switch, v0.5.2: gains in explosion tables never fall with more damage (each stage gets at least the gain of the
 //   weaker stages). The game's explosion table 4EE33BD6 is [<5: 100] [<15: 20] - a blast at the body gave 20 or nothing.
 //   Explosion = damage type 7 (all variants of 4EE33BD6, grenade C24E18BF included; v0.5.0 had missed it as "mixed").
+//   Blasts hit limbs (v0.7): a blast whose ray misses the body gets the part "skel_root" from the game, which never comes
+//   off - lab v0.6.0 proved it (only counter 4 rose). The mod swaps that bone hash for an arm/leg bone, changing every
+//   100 ms (ini explosion_glieder). See "explosions hit a limb" below.
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -89,6 +92,7 @@ struct Settings {
     bool dumpTables = true;     // tabellen_log: write every gore table into the log once
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
     bool openTopGun = false;    // obergrenze_offen_kugeln: same for gun tables
+    bool blastLimbs = true;     // explosion_glieder: blasts that miss the body hit an arm/leg instead of the body root
     bool limbLab = false;       // messung_glieder: log the limb counters of peds nearby (lab v0.6, needs log=1)
 };
 Settings g_set;
@@ -127,6 +131,9 @@ void ReadIni(const std::string& path) {
              "obergrenze_offen_kugeln=0\n"
              "# tabellen_log=1: alle Gore-Tabellen aller Waffen einmal beim Start ins shvi.log schreiben\n"
              "tabellen_log=1\n"
+             "# explosion_glieder=1: Explosionen treffen Arme/Beine statt nur die Koerpermitte (die kann nicht abgehen).\n"
+             "# 0 = wie im Originalspiel\n"
+             "explosion_glieder=1\n"
              "# messung_glieder=1: Glied-Zaehler der NPCs im Umkreis ins shvi.log (Labor, braucht log=1)\n"
              "messung_glieder=0\n";
         return;
@@ -141,6 +148,7 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("tabellen_log=", 0) == 0) g_set.dumpTables = line.substr(13, 1) != "0";
         else if (line.rfind("obergrenze_offen_explosion=", 0) == 0) g_set.openTopBoom = line.substr(27, 1) != "0";
         else if (line.rfind("obergrenze_offen_kugeln=", 0) == 0) g_set.openTopGun = line.substr(24, 1) != "0";
+        else if (line.rfind("explosion_glieder=", 0) == 0) g_set.blastLimbs = line.substr(18, 1) != "0";
         else if (line.rfind("messung_glieder=", 0) == 0) g_set.limbLab = line.substr(16, 1) != "0";
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
@@ -286,6 +294,64 @@ void RestoreCorpseWindow() {
     if (!g_patch.imm) return;
     WriteImm(g_patch.imm, g_patch.original);
     g_patch.imm = nullptr;
+}
+
+// ---------------------------------------------------------------- explosions hit a limb (v0.7, ini explosion_glieder)
+// Read 10.12.2026 (recherche-sperre.md "5. Lesung"): in 0x144BBD8D0 (explosion path 0x140253310 -> 0x1418B0290 ->
+// tail jump) the game takes the part the blast ray hit (info+0x1C8). If the ray missed the ped's body (the usual case),
+// it asks 0x14016A100(out, ped, joaat("skel_root")) for a part and uses that: the body root, which cannot come off.
+// Lab v0.6.0 (21:47-21:50): every blast raised only limb counter 4, never arms/legs 0-3, nothing came off.
+// The mod changes only the bone hash in that call (`mov r8d, 0x6686685C`) to an arm or leg bone. It rotates the bone
+// every 100 ms, so each blast picks another limb. Bone names = joaat("skel_l_calf") etc., all found as constants in
+// the game code (e.g. 0x1417A4E1C). The imm32 is 4-byte aligned -> one aligned 32-bit store, readers see old or new.
+// [eigene Lösung] - no mod for VI does this yet; built from the corpse-window patch (same write) + the game's own call.
+constexpr const char* kSigBlastBone =
+    "48 B9 00 00 00 00 FF FF 00 00 C4 E2 F8 F5 C5 48 39 C8 75 ?? 48 8D AC 24 ?? ?? ?? ?? 4C 89 FA 41 B8 5C 68 86 66";
+constexpr int kBlastBoneOffset = 33;
+constexpr std::uint32_t kSkelRoot = 0x6686685Cu;
+// legs twice as often as arms (a grenade lies on the ground) - design choice, not from the game
+constexpr std::uint32_t kLimbBones[] = {0xAF6F89C0u /*skel_l_calf*/, 0xD1BD2D01u /*skel_r_calf*/, 0x3314F242u /*skel_l_thigh*/,
+                                        0x364E7F26u /*skel_r_thigh*/, 0xAF6F89C0u, 0xD1BD2D01u, 0x3314F242u, 0x364E7F26u,
+                                        0x052EA8FAu /*skel_l_forearm*/, 0xB409B89Du /*skel_r_forearm*/,
+                                        0x3363E579u /*skel_l_upperarm*/, 0x0295D8F8u /*skel_r_upperarm*/};
+std::uint32_t NowMs();
+volatile LONG* g_blastBone = nullptr;
+DWORD g_blastBoneProt = 0;
+std::uint32_t g_blastBoneMs = 0, g_rng = 0x9E3779B9u;
+
+void ApplyBlastLimbs() {
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigBlastBone, &hit);
+    if (hits != 1) return Log("explosion-glieder: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* imm = hit + kBlastBoneOffset;
+    if (static_cast<std::uint32_t>(ReadImm(imm)) != kSkelRoot || (reinterpret_cast<std::uintptr_t>(imm) & 3))
+        return Log("explosion-glieder: FEHLER wert %08X / ausrichtung an +0x%llX - nichts geaendert",
+                   static_cast<std::uint32_t>(ReadImm(imm)), static_cast<unsigned long long>(imm - g_mod.base));
+    if (!VirtualProtect(imm, 4, PAGE_EXECUTE_READWRITE, &g_blastBoneProt))
+        return Log("explosion-glieder: FEHLER VirtualProtect %lu - nichts geaendert", GetLastError());
+    g_blastBone = reinterpret_cast<volatile LONG*>(imm);
+    g_rng ^= NowMs();
+    Log("explosion-glieder: an, %ls+0x%llX skel_root -> arme/beine im wechsel", g_mod.name,
+        static_cast<unsigned long long>(imm - g_mod.base));
+}
+
+// every 100 ms another limb bone (xorshift32, Marsaglia 2003)
+void RotateBlastLimb(std::uint32_t now) {
+    if (!g_blastBone || now - g_blastBoneMs < 100) return;
+    g_blastBoneMs = now;
+    g_rng ^= g_rng << 13, g_rng ^= g_rng >> 17, g_rng ^= g_rng << 5;
+    const std::uint32_t bone = kLimbBones[g_rng % (sizeof(kLimbBones) / sizeof(kLimbBones[0]))];
+    InterlockedExchange(g_blastBone, static_cast<LONG>(bone));
+    FlushInstructionCache(GetCurrentProcess(), const_cast<LONG*>(g_blastBone), 4);
+}
+
+void RestoreBlastLimbs() {
+    if (!g_blastBone) return;
+    InterlockedExchange(g_blastBone, static_cast<LONG>(kSkelRoot));
+    FlushInstructionCache(GetCurrentProcess(), const_cast<LONG*>(g_blastBone), 4);
+    DWORD dummy = 0;
+    VirtualProtect(const_cast<LONG*>(g_blastBone), 4, g_blastBoneProt, &dummy);
+    g_blastBone = nullptr;
 }
 
 // ---------------------------------------------------------------- gore strength per weapon class
@@ -649,6 +715,7 @@ void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
     g_blastWas = blast;
     if (rising) {
         g_blastMs = now;
+        Log("explosion: knochen gerade %08X", g_blastBone ? static_cast<std::uint32_t>(*g_blastBone) : kSkelRoot);
         for (LimbState& s : g_limbs) {
             if (!Valid(s.ped)) continue;
             std::uint32_t id = 0;
@@ -742,6 +809,7 @@ void MeasureLoop() {
             }
         }
         KeepGoreFactors(now);
+        RotateBlastLimb(now);
         shvi::wait(0);
     }
 }
@@ -764,10 +832,13 @@ void ScriptMain(void*) {
     ApplyCorpseWindow();
     const bool tables = (g_set.boomFactor != 1.0f || g_set.bulletFactor != 1.0f || g_set.dumpTables || g_set.openTopBoom ||
                          g_set.openTopGun) && ResolveStores();
+    if (g_set.blastLimbs) ApplyBlastLimbs();
     if (!g_set.log) {
         for (;;) {
-            if (tables) KeepGoreFactors(NowMs());
-            shvi::wait(1000);
+            const std::uint32_t now = NowMs();
+            if (tables) KeepGoreFactors(now);
+            RotateBlastLimb(now);
+            shvi::wait(g_blastBone ? 100 : 1000);
         }
     }
     g_limbLab = g_set.limbLab;
@@ -787,4 +858,5 @@ extern "C" SHVI_PLUGIN_EXPORT int shvi_plugin_load(const shvi_api* a) {
 extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
     RestoreCorpseWindow();  // the game gets its original 10 s back
     RestoreGoreFactors();   // and its original gore tables
+    RestoreBlastLimbs();    // and skel_root for blasts
 }
