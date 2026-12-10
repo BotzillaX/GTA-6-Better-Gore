@@ -7,6 +7,13 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.3.0] - 10.12.2026 (Labor)
+
+### Hinzugefügt
+
+- Gegenprobe (ini gegenprobe_lebende=1): Schuss auf einen lebenden Ped, auf den gezielt wird, ruft einmal EXPLODE_PED_HEAD auf.
+  Grund: Test v0.2 – an einer Leiche (4,8 s tot) bewirkte der Aufruf nichts; offen, ob die Funktion überhaupt wirkt.
+
 ## [0.2.0] - 10.12.2026 (Labor)
 
 ### Geändert

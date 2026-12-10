@@ -1,7 +1,11 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit (Labor)
-- **Version:** 0.2.0
+- **Version:** 0.3.0 (Gegenprobe EXPLODE_PED_HEAD an Lebenden)
+
+Test v0.2 (20:17–20:20): Radfahrer tot 20:19:16, erster Schuss auf Leiche nach 4,8 s → Hand ab (Kevin), Mod-Aufruf
+EXPLODE_PED_HEAD ohne sichtbare Wirkung; 4 weitere Schüsse bis 28 s → nichts. Zielen erkannte 5/5, Kamerastrahl lag 2–3 m
+daneben. kann_schaden=1, hp=0 unverändert. Knochen 31086 liefert Körpermitte (gilt in VI nicht).
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Nächster Test (v0.2.0)

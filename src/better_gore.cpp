@@ -63,6 +63,7 @@ constexpr bool kDefaultEnabled = true;
 float g_radius = 60.0f;     // ini radius
 bool g_headOnCorpse = true; // ini kopf_bei_leiche
 bool g_logLiving = true;    // ini log_lebende
+bool g_testLiving = true;   // ini gegenprobe_lebende (v0.3 control test)
 
 // ---------------------------------------------------------------- helpers
 void Log(const char* fmt, ...) {
@@ -116,7 +117,9 @@ bool ReadIni(const std::string& path) {
         o << "# Better Gore (Labor v0.1): enabled=1 an, enabled=0 aus (wird beim Spielstart gelesen)\nenabled=1\n"
              "# kopf_bei_leiche=1: trifft der Spieler eine Leiche, laesst der Mod ihren Kopf platzen (EXPLODE_PED_HEAD), einmal je Leiche\n"
              "kopf_bei_leiche=1\n# radius in m, in dem Leichen beobachtet werden\nradius=60\n"
-             "# log_lebende=1: auch Treffer/Tod lebender Peds loggen (Knochen beim Kopfschuss lernen)\nlog_lebende=1\n";
+             "# log_lebende=1: auch Treffer/Tod lebender Peds loggen (Knochen beim Kopfschuss lernen)\nlog_lebende=1\n"
+             "# gegenprobe_lebende=1: Schuss auf einen LEBENDEN, auf den gezielt wird, laesst einmal seinen Kopf platzen (Labor)\n"
+             "gegenprobe_lebende=1\n";
         return kDefaultEnabled;
     }
     bool enabled = kDefaultEnabled;
@@ -126,6 +129,7 @@ bool ReadIni(const std::string& path) {
         else if (line.rfind("kopf_bei_leiche=", 0) == 0) g_headOnCorpse = line.substr(16, 1) != "0";
         else if (line.rfind("radius=", 0) == 0) g_radius = static_cast<float>(std::atof(line.c_str() + 7));
         else if (line.rfind("log_lebende=", 0) == 0) g_logLiving = line.substr(12, 1) != "0";
+        else if (line.rfind("gegenprobe_lebende=", 0) == 0) g_testLiving = line.substr(19, 1) != "0";
     }
     if (g_radius < 5.0f || g_radius > 200.0f) g_radius = 60.0f;
     return enabled;
@@ -222,6 +226,26 @@ void ShotAtCorpses(std::uint32_t now) {
         called ? "aufgerufen" : best->heads ? "schon_einmal" : !g_headOnCorpse ? "aus(ini)" : "native_fehlt");
 }
 
+// v0.3 control test (ini gegenprobe_lebende=1): does EXPLODE_PED_HEAD work on a LIVING ped at all?
+// Test v0.2 (20:19): on a corpse 4.8 s dead the call did nothing visible. Target = IS_PLAYER_FREE_AIMING_AT_ENTITY
+// (v0.2: recognised 5 of 5 shots at a corpse). Once per ped; Kevin shoots a leg with a pistol, the head must not burst by itself.
+void ShotAtLiving(std::uint32_t now) {
+    if (!g_testLiving || !g_hasAim || !g_hasHead) return;
+    const std::int32_t pidx = N::GET_PLAYER_INDEX();
+    for (Body& b : g_bodies) {
+        if (b.dead || b.heads > 0 || !N::DOES_ENTITY_EXIST(b.ped)) continue;
+        if (N::IS_ENTITY_DEAD(b.ped) || !N::IS_PLAYER_FREE_AIMING_AT_ENTITY(pidx, b.ped)) continue;
+        const int hpBefore = g_hasHealth ? N::GET_ENTITY_HEALTH(b.ped) : -1;
+        N::EXPLODE_PED_HEAD(b.ped, g_shotWeapon);
+        ++b.heads;
+        ++g_headCalls;
+        Log("gegenprobe lebend ped=%s hp_vorher=%d hp_nachher=%d tot_nachher=%d waffe=%08X -> kopf_platzen=aufgerufen", Id(b.ped), hpBefore,
+            g_hasHealth ? N::GET_ENTITY_HEALTH(b.ped) : -1, N::IS_ENTITY_DEAD(b.ped) ? 1 : 0, g_shotWeapon);
+        (void)now;
+        return;  // one ped per shot
+    }
+}
+
 // every frame: IS_PED_SHOOTING only holds in the frame of the shot (polizei-hilft v0.2.2 finding)
 void OnFrame(const Ref& me, std::uint32_t now) {
     if (!N::IS_PED_SHOOTING(me)) return;
@@ -234,6 +258,7 @@ void OnFrame(const Ref& me, std::uint32_t now) {
     g_shotWeapon = CurrentWeapon(me);
     Log("schuss waffe=%08X gruppe=%08X", g_shotWeapon, g_hasGroup ? N::GET_WEAPONTYPE_GROUP(g_shotWeapon) : 0u);
     ShotAtCorpses(now);
+    ShotAtLiving(now);
 }
 
 void OnTick(const Ref& me, std::uint32_t now) {
