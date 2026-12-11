@@ -106,6 +106,13 @@ The full reverse-engineering notes are in German: `CHANGELOG.md`, `STAND.md` (st
 - Damage from hitting a tree or wall
 - Running over a leg or head
 
+
+## One Granade
+
+<img width="2556" height="1437" alt="image" src="https://github.com/user-attachments/assets/c4c06aef-8020-435f-bb83-40c40e129d85" />
+
+
+
 ## Credits and license
 
 Better Gore is licensed under **GPL-3.0-or-later** (see `LICENSE`). It is built on **ScriptHook VI** (GPL-3.0-or-later).
