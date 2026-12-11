@@ -1,3 +1,8 @@
+
+<img width="931" height="706" alt="image" src="https://github.com/user-attachments/assets/e70ded98-86a0-447f-843d-5623dccb8654" />
+
+
+
 # Better Gore (GTA VI)
 
 Ein ScriptHook-VI-Plugin. Leichen sollen auf Schrotflinte und Explosionen wieder mit Gore reagieren (Labor: messen + Kopf platzen lassen) in einem Satz.
