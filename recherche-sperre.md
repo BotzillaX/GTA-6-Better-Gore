@@ -252,3 +252,101 @@ Kugel-Waffen, Wahrscheinlichkeit 0x1432EEB00).
 - **Explosion + Glied-Bits:** kein Datenweg. Bits kommen nur aus Tag/Knochen des getroffenen Teils und sind für
   Schadensart 7 im Code gesperrt (0x1426D0B3E). Explosion trifft ohnehin skel_root. Nur-Explosion ginge nur mit Code-Höhle
   [eigene Lösung] – nicht empfohlen.
+
+## 7. Lesung: warum Anfahren 40–90 km/h nie abtrennt (11.12.2026)
+(capstone + pefile, Wegwerf-Skript `t.py` aus abgebrochenem Lauf nachgeprüft und weiterbenutzt, danach gelöscht. Nur gelesen.)
+
+### Belegt (im Code gesehen)
+**Kern: die Fahrzeug-Chance verlangt, dass der Ped beim Aufprall SCHON in Zustand 3–6 ist.**
+- 0x1426DFFF6 `test byte [info+0x230], 0xE` / `jne` (sonst p = 0). info = `[E+0x28]`.
+- info+0x230 wird in **0x14152DAD0** aus dem **getroffenen Ped** (Typ `[ent+0x30]==3`) als Schnappschuss gebaut, wenn das
+  Schadens-Info entsteht (Kollision: 0x14382A8AE → 0x14152D830 → 0x14152D9B0 → 0x14152DAD0):
+  Bit 0x1 = 0x1400C0280(ped), **Bit 0x2 = Zustand ∈ {5,6}** (0x144E23920), **Bit 0x4 = Zustand == 4** (0x144E71090),
+  **Bit 0x8 = Zustand == 3** (0x144EB1320). Zustand = Byte-Tabelle `[0x147C331D8][id & 0x1FFFF]` (0x144E23950),
+  als Ganzes neu aufgebaut in 0x142DB2CC0.
+  → `& 0xE` ≠ 0 ⇔ Ped-Zustand ∈ {3,4,5,6} **im Moment des Zusammenstoßes**. Erster Aufprall auf stehenden/laufenden Ped
+  → p = 0 → Würfel (auch ×3) kann nie treffen. Liegt der Ped schon (zweiter Kontakt, Reifen drehen) → p > 0. Passt zu
+  allen drei Spieltests.
+- info+0x230 Bit 0x10 = „Treffer-Teil vorhanden“ (0x14152D950: gesetzt wenn 7. Arg ≠ 0). Kollision 0x14382A88E übergibt
+  `lea [rsp+0x1A0]` → **gesetzt**. info+0x1F8 = Schaden (0x14152DA2F, aus 5. Arg) = **1000,0** (0x14382A886) → `> 1,0` erfüllt.
+  Teil info+0x1C8 = Kontakt-Teil der Kollision (`[rsp+0x78]`, 0x14382A85B → 0x14152DA58).
+- Frühausstieg 0x1426E0036: Komponente da && Zustand == 3 && `[C+0x14] & 4` → p = 0 (betrifft stehende Peds nicht).
+- Konstanten nachgeprüft: 1,0 @0x145FC6ED8, 35,0 @0x14615BC14, 0,00215 @0x146161888, −0,0753 @0x14616188C,
+  0,45 @0x14615D09C, 0,5 @0x145FC6EDC, 0,25 @0x146159CA4. Formel der 6. Lesung stimmt.
+
+**dil / [rsp+0x46] (Frage 1) – Korrektur zur 6. Lesung:**
+- `cmp eax,5` (0x1426D8071) prüft **nicht** 0x141365D70, sondern den letzten Aufruf davor: **0x1414FD870(id)** =
+  `[[C+0x20]+0xB4]` (C = Komponente 0x144DB7B80, Standard 6 ohne Komponente). Stufe 0–6, andere Leser vergleichen mit
+  3/4/5/6 und kappen mit `[[C+0x20]+0xB0]` (0x141FC7910). Bedeutung nicht geknackt.
+- dil = `(Stufe ≥ 5) && !Masken-Bit 36 ([r12] = 4. Arg, Startwert 0x2140 aus 0x14128F11D) && [rsp+0x46]`.
+- [rsp+0x46] = A | B | `(H+8 & 0x14)` (0x1426D8044, 0x1426D8104):
+  - A = 0x141365D70(ped) = Gesundheits-Komponente da, `0 < Gesundheit ≤ Y` und nicht tot. Gesundheit = `[[X+0x68]+0x40]`
+    (0x144E3FA80; ≤ 0 = tot, 0x144E3FA60), Y = 0x1407BC500(ped) (Typ 3) = Verletzt-Schwelle [Vermutung zum Namen].
+  - B = 0x144E23920 = Zustand ∈ {5,6}.
+  - H+8 Bit 4 = **dieser Treffer tötet** (0x1426D372C, wenn 0x141034010(neue Gesundheit) = `x ≥ 0,0001` falsch);
+    H+8 Bit 0x10 = **auf Verletzt-Schwelle geklemmt** (0x1426D3503: Gesundheit = Y − 0,1). Geschrieben in 0x1426D22A0;
+    Reihenfolge belegt: 0x141F9ED70 → 0x14161DAD0 → 0x1426D22A0 (0x141F9EE07), danach `jmp 0x141C06840` (0x141F9EE1B)
+    → 0x1426D7BA0, **dasselbe H**.
+- dil sperrt **jedes** Gore, nicht nur den Fahrzeug-Wurf: `jne 0x1426D9560` überspringt auch den Zähler-Weg 0x1426D86E0.
+  Für Kugeln öffnen es dieselben Bits (tödlich/verletzt) – darum kein Unterschied Kugel/Fahrzeug an dieser Stelle.
+
+**Frage 2:** info+0x324 – 18 Schreibstellen im Image (z. B. 0x140C5BC24, 0x14126F8C8), keine sicher dem Info-Objekt
+zugeordnet → offen. Für den Befund unerheblich (p = 0 kommt vorher).
+**Frage 3:** Teil = Kontakt-Teil der Kollision (siehe oben), nicht skel_root (skel_root-Ersatz nur bei „kein Teil“).
+**Frage 4:** 0x1433A8D00/0x1433A8E00/0x1433AB0B0 in dieser Lesung nicht neu gelesen (6. Lesung: keine Fahrzeug-Sonderregel;
+0x1433AB0B0 = Leichen-Sperre, vom Mod schon gepatcht).
+
+### Vermutung
+- Zustände 3–6 = Ragdoll/Physik-Zustände (5/6 eher sterbend/tot). Grundlage: Spieltests + Zustand 6 wird nach dem Gore
+  (0x141C06AE3) gesondert behandelt. Nicht im Code benannt.
+- Beim tödlichen Anfahren ist dil = 1 (H+8 Bit 4 über den Normalweg 0x1426D3470). Offen: Sonderweg `E+0x10 & 2`
+  (0x1426D33BF) setzt stattdessen nur Bit 8 → dann bliebe dil = 0. Erst der Test zeigt es.
+- Panzer: mehr Folgekontakte mit dem schon liegenden Ped (und vermutlich größeres x) → „öfter“.
+
+### Empfehlung (Kevin entscheidet)
+- **Patch A (1 Byte, empfohlen):** 0x1426DFFFC Bit-Maske `0E` → `1E` (Datei-Offset 0x26DF3FC).
+  Signatur (genau 1 Treffer im Image): `F6 81 30 02 00 00 0E 75 08 EB 67` bei 0x1426DFFF6, Byte +6.
+  Wirkung: Bedingung gilt auch mit Bit 0x10 („Treffer-Teil vorhanden“), das ohnehin bei 0x1426E00A2 Pflicht ist →
+  Zustand 3–6 wird für das Info-Objekt nicht mehr verlangt. Fall „kein Info“ (r9b & 0x34) bleibt unverändert.
+- **Patch B (Alternative, 1 Byte):** 0x1426DFFFD `75` → `EB` (immer weiter, wenn Info da). Gleiche Signatur, Byte +7.
+- Nebenwirkungen: 0x1426DFFE0 hat genau einen Aufrufer (0x1426D8260) und liefert für alle Waffen außer CEF2385B / 2335D2E1 /
+  4C9EF866 weiter 0 → **Kugeln und Explosionen unverändert**. Nicht tödliche Rempler trennen weiter nichts (dil braucht
+  tödlich/verletzt). Mit Würfel ×3 wird jeder tödliche Aufprall fast sicher (p 0,25…0,95 ×3 = 0,75…1,0) ein Teil
+  abtrennen, auch langsam, wenn er tötet → evtl. Würfel auf ×1 zurück (Kevin entscheidet).
+- Risiko: `.text` schreiben wie beim Würfel-Patch; Code-Integritätsprüfung nicht untersucht. Rückweg: Byte zurück.
+  Vorher prüfen: Byte == Original.
+- Bleibt auch mit Patch A nichts ab → dil (Sonderweg Bit 8 oder Stufe < 5) ist die zweite Sperre; die geht nur mit Code-Höhle
+  [eigene Lösung], nicht mit einem Byte.
+
+## 8. Lesung: Chance-Werte und Wurf-Konstante für v0.10.0 (11.12.2026)
+(capstone + pefile, Wegwerf-Skripte gelöscht. Nur gelesen.)
+
+### Belegt (im Code gesehen)
+- **Patch A nachgeprüft:** `F6 81 30 02 00 00 0E 75 08 EB 67` genau 1 Treffer im ganzen Image (0x1426DFFF6), auch mit
+  `??` an Stelle des Masken-Bytes. rcx (1. Arg) und r14 (5. Arg, `[rsp+0x90]`) von 0x1426DFFE0 sind **dasselbe**
+  Info-Objekt: Aufrufer 0x1426D824C `mov rcx,[r14+0x28]` (r14 = E) und 0x1426D825B `mov [rsp+0x20],rbp`, rbp = 9. Arg
+  von 0x1426D7BA0 (`[rsp+0x2D0]`) = `[E+0x28]` (0x141C0694A → `[rsp+0x88]` → 0x141C06ACA / 0x141C06D3C).
+  → Maske 0x1E lässt genau die Fälle durch, die bei 0x1426E00A2 (Bit 0x10 Pflicht) ohnehin weiterkommen.
+- **Werte von p (0x1426E00BC–0x1426E0117):** x = `[info+0x324]`; `x ≤ 35` (auch NaN) → 0,25; sonst
+  `t = 0,00215·x − 0,0753`, `t < 0` → 0,5, sonst `0,5 + 0,45·min(1, t)`. Kleinster Wert ≠ 0 ist also **0,25**.
+- **info+0x324 = Treffersatz+0xE4:** Info-Konstruktor 0x140ECB270 baut bei info+0x240 ein Unterobjekt (0x1454CD380,
+  setzt +0xE0..+0xE7 = 0 bei 0x1454CD422). 0x14152D950 (Bit 0x10 setzen) baut aus dem übergebenen Treffer einen
+  Zwischensatz (0x14122A6B0, setzt +0xE0..+0xE7 = 0 bei 0x14122A758; 0x140E4BB70 schreibt +0xE4 nicht) und kopiert ihn
+  nach info+0x240 (0x1454F9DD0, kopiert +0xD8..+0xE7 bei 0x1454F9F74). Der Kollisions-Handler 0x1438289A0 (Info auf
+  dem Stapel, `[rsp+0x3D0]`) und 0x14152D830 schreiben info+0x324 nicht.
+  → Beim Verlassen des Kollisions-Handlers ist x = 0,0.
+- **Wurf:** `vucomiss p, r; jbe <nein>` mit `r = n · k`, n = 0..32767. Mit k = 1e-5 ist r ≤ 0,32767: p = 0,25 gewinnt bei
+  n ≤ 25000 → 25001/32768 = **76,3 %**; p ≥ 0,5 immer.
+- **Konstante 1e-6:** 0x145FC6F00 (.rdata, 4-Byte-ausgerichtet, Bytes `BD 37 86 35`), von 2683 skalaren
+  Float-Befehlen gelesen (120 davon `vmulss`, z. B. 0x140003571). Mit k = 1e-6 ist r ≤ 0,0328 < 0,25 → p ≥ 0,25 gewinnt
+  **immer**; p = 0 (Kugeln, Explosionen) verliert weiter immer (`0 ≤ r` → jbe). Neuer disp32 bei 0x1426D829F:
+  Ziel − 0x1426D82A3 (Verschiebung gegenüber dem Original −0x1933AC).
+- larp lädt das Image mit denselben RVAs (shvi.log 11.12. 13:01: `fahrzeug-x3: an, larp-image-…+0x26D829F`).
+
+### Vermutung
+- x bleibt bis zur Abfrage 0 (kein späterer Schreiber gefunden; 18 Float-Schreiber auf `+0x324` und 110 auf `+0xE4` im
+  Image, keiner sicher diesem Objekt zugeordnet) → Fahrzeug-Chance im Spiel praktisch immer 0,25. „Schwere Fahrzeuge
+  öfter“ käme dann nur aus mehr Folgekontakten, nicht aus x.
+
+### Umsetzung v0.10.0
+- `fahrzeug_immer=1`: Byte 0x1426DFFFC `0E` → `1E`. `fahrzeug_wurf=voll`: disp32 0x1426D829F → 1e-6; `=3` → 1e-5.

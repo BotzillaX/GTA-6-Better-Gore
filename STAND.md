@@ -1,8 +1,8 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.9.1 – Leichen-Sperre aus (bestätigt), Explosionen treffen Arm/Bein-Knochen (Kevin: gut), Explosions-
-  tabellen Reichweite ×3 / Chance ×2 / Zuwachs ×8, Fahrzeug-Würfel ×3. Labor-Messung aus.
+- **Version:** 0.10.0 – wie 0.9.1, dazu Fahrzeuge: Chance auch für stehende NPCs (`fahrzeug_immer`), Wurf immer
+  gewonnen (`fahrzeug_wurf=voll`). Gebaut 11.12.2026, **noch nicht installiert, noch nicht getestet**.
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
@@ -10,16 +10,56 @@ Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-B
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
 zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
 
-## Nächster Test (v0.6.0, Labor) – ein Lauf für alle Fragen
+## Nächster Test (v0.10.0) – Fahrzeug-Abriss
 
-| Schritt (Kevin) | Frage | Erwartete Log-Zeile |
-|---|---|---|
-| 0 Spiel geladen | Labor an? | `glieder-labor: an, routine larp-image-...+0x...` |
-| 1 Lebendem NPC mit Schrotflinte ins Bein schießen (bis Bein ab) | Welcher Index = welches Glied? Zurücksetzen = abgetrennt? | `glieder ped=... a -> b ... zurueckgesetzt(=abgetrennt?): k` |
-| 2 Granate neben 2–3 lebende NPCs | Steigen Zähler 0–3 bei Lebenden? ragdoll? | `explosion nahe ...` / `explosion danach ... zaehler a -> b` |
-| 3 Granate auf eine Leiche | Steigt ein Glied-Zähler bei ragdoll=1? | wie 2 |
+Soll (Kevin 11.12.2026): Ab etwa 60 km/h reißt ein tödlicher Aufprall praktisch immer ein Glied ab. Kugeln und
+Explosionen wie bisher. Ist mit v0.9.1: bei ~80 km/h manchmal ein Bein, manchmal nichts; langsam über den Kopf nichts.
 
-Kevin merkt sich je Schritt grob: was ging ab (Bein/Arm/Hand/nichts).
+Was v0.10.0 ändert (alles im Maschinencode gelesen, recherche-sperre.md 6.–8. Lesung):
+
+| Stelle | Original | v0.10.0 | Schalter (Standard) |
+|---|---|---|---|
+| 0x1426DFFFC, Maske in `test byte [info+0x230], imm8` | `0E` (NPC muss schon am Boden sein) | `1E` (Treffer-Teil reicht) | `fahrzeug_immer=1` |
+| 0x1426D829F, disp32 des `vmulss` im Wurf | → 1/32767 (0x14615A2AC) | → 1e-6 (0x145FC6F00); mit `fahrzeug_wurf=3` → 1e-5 (0x146163E70) | `fahrzeug_x3=1`, `fahrzeug_wurf=voll` |
+
+Erwartete Chance bei tödlichem Aufprall: Die Funktion liefert 0,25 (oder 0,5–0,95); der Wurf liegt mit `voll` bei
+höchstens 0,0328 → **100 %**, mit `3` bei höchstens 0,328 → 76 % (25001 von 32768) bei Chance 0,25.
+
+| Nr | Schritt (Kevin spielt normal) | Erwartete Log-Zeile / Beobachtung | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 1 | Spiel geladen | `better-gore: geladen v0.10.0` | | | |
+| 2 | Spiel geladen | `better-gore: fahrzeug-immer: an, larp-image-…+0x26DFFFC maske 0E -> 1E, gelesen 1E` | | | |
+| 3 | Spiel geladen | `better-gore: fahrzeug-wurf: an (voll), larp-image-…+0x26D829F wurf x1/32767 -> x1e-06 (chance x30.52, wurf hoechstens 0.0328, chance 0.25 -> immer)` | | | |
+| 4 | 5–10 NPCs mit ≥ 60 km/h tödlich anfahren | je Tod `better-gore: tod ped=… ursache=2335D2E1`; Glied ab: ja/nein je NPC | | | |
+| 5 | NPC langsam anrempeln, er überlebt | keine `tod`-Zeile; nichts ab (Soll: nein) | | | |
+| 6 | Gegenprobe Kugeln: Pistole auf lebenden NPC, Granate daneben | wie in v0.9.1 (kein Unterschied) | | | |
+| 7 | Langsam (< 30 km/h) tödlich überrollen | Glied ab ja/nein (erwartet: ja, auch langsam – Preis von `voll`, siehe unten) | | | |
+
+„Nein“ wäre bewiesen durch: Zeile 2 oder 3 mit `FEHLER` (dann wurde nichts geändert), oder Zeile 4 mit `tod … ursache=2335D2E1`
+und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Vermutungen).
+
+### Preis und Rückweg
+- `voll` kennt keine Geschwindigkeit: **jeder tödliche** Fahrzeug-Aufprall mit Treffer-Teil reißt ein Glied ab, auch ein
+  langsamer; ebenso Folgekontakte mit einem schon liegenden NPC/einer Leiche. Eine 60-km/h-Grenze gibt es an dieser Stelle
+  im Spielcode nicht (nur „tödlich oder schwer verletzt“). Rückweg: `fahrzeug_wurf=3` (76 %) oder `fahrzeug_x3=0` (25 %).
+- `fahrzeug_immer=0` stellt das Original wieder her (Anfahren reißt nie ab).
+- Gilt auch für die zwei anderen Aufprall-„Waffen“ CEF2385B und 4C9EF866 (Zusammenstoß mit etwas, das kein Fahrzeug
+  ist; Namen nicht geknackt) – tödliche Treffer dieser Art reißen dann ebenfalls immer ein Glied ab.
+- Risiko wie v0.9: Schreiben in den Spielcode (1 Byte + 4 Byte), Prüfsummen des Spiels nicht untersucht; v0.9 läuft so
+  seit 10.12. ohne Auffälligkeit.
+
+### Offene Vermutungen (nicht eingebaut)
+- [Vermutung] **Zweite Sperre dil** (0x1426D8247/0x1426D8269): Gore gibt es nur, wenn der Treffer tötet oder der NPC auf
+  die Verletzt-Schwelle fällt (H+8 Bit 4 / 0x10) und Stufe `[[C+0x20]+0xB4]` ≥ 5. Der Sonderweg `E+0x10 & 2`
+  (0x1426D33BF) setzt statt Bit 4 nur Bit 8 → dil bliebe 0 und es geht trotz v0.10.0 nichts ab. Nicht angefasst.
+  **Testfrage:** Schritt 4 – gibt es Tode `ursache=2335D2E1` bei ≥ 60 km/h, bei denen **nichts** abgeht, obwohl Zeile 2
+  und 3 „an“ melden? Ja → dil ist die zweite Sperre (nur mit Code-Höhle lösbar, Kevin entscheidet). Nein → erledigt.
+- [Vermutung] info+0x324 (x in der Chance-Formel) ist beim Fahrzeug-Aufprall immer 0 → Chance immer 0,25, nie 0,5–0,95.
+  Belegt ist nur: das Feld ist Treffersatz+0xE4, wird beim Bau des Info-Satzes auf 0 gesetzt (0x14122A758) und im
+  Kollisions-Handler nicht beschrieben; ein späterer Schreiber wurde nicht gefunden (8. Lesung). Für `voll` unerheblich.
+- [Vermutung] Zustände 3–6 = am Boden/Ragdoll/sterbend (aus den Spieltests geschlossen, im Code nicht benannt).
+- [Vermutung] „langsam über den Kopf fahren lässt ihn nicht platzen“: der Fahrzeug-Weg trennt das Kontakt-Teil
+  (H+0x48) ab; ob der Kopf dabei „platzt“ oder nur Glieder abgehen, ist nicht gelesen. Kein Teil dieser Version.
 
 ## Ergebnisse
 - v0.4.0 (20:47–20:55) BESTÄTIGT: Teile gehen auch nach 40 s, 126 s, 246 s noch ab.
@@ -48,6 +88,9 @@ Kevin merkt sich je Schritt grob: was ging ab (Bein/Arm/Hand/nichts).
   Kette; Kevins Beobachtung v0.7/v0.8 „gut“ ist der Beleg für die Wirkung]. v0.9 nur Oberschenkel/Oberarm: Kevin „nein“
   → v0.9.1 zurück auf den Mix (Standard `explosion_ganze_glieder=0`).
 - Offen Fahrzeug: Anfahren 40–90 km/h löst den Würfel nicht aus; Ursache erst lesen (keine weiteren Rateversuche).
+- 11.12.2026, Kevin mit v0.9.1: ~80 km/h manchmal ein ganzes Bein ab, manchmal nichts; langsam über den Kopf nichts,
+  außer sehr schweres Fahrzeug oder durchdrehende Reifen. 7. Lesung: Chance ist 0, solange der NPC beim Aufprall
+  nicht schon am Boden ist → v0.10.0.
 
 ## Verlauf der Labortests (10.12.2026)
 - v0.1 (20:05–20:13): 58 Schüsse, 31 Tode, 0 Leichen-Treffer über die Schadensspur.
@@ -63,5 +106,7 @@ Kevin merkt sich je Schritt grob: was ging ab (Bein/Arm/Hand/nichts).
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.6.0-Labor: Schritte 1–3 oben in einem Lauf | Kevin | 1 |
-| Log auswerten, Entscheidung Explosions-Weg vorlegen | Claude | 2 |
+| v0.10.0 installieren (ini-Zeilen `fahrzeug_wurf=voll`, `fahrzeug_immer=1` ergänzen), Logbuch-Zeile | Leiter | 1 |
+| Test oben, Schritte 1–7 in einem Lauf | Kevin | 2 |
+| shvi.log per Skript auswerten (Zeilen 1–3, `tod`-Zeilen zählen), Tabelle füllen | Claude | 3 |
+| Bei „nie ab trotz an“: dil-Sperre vorlegen (Entscheidung Kevin) | Claude | 4 |

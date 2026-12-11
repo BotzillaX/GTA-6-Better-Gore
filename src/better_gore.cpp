@@ -32,6 +32,13 @@
 //   v0.9 vehicles: run-over limbs come from the game's own vehicle roll in the gore decision (p 0.25 .. 0.95 by impact,
 //   6. Lesung). The mod makes that roll 3x easier (ini fahrzeug_x3). The v0.8 idea (lend vehicles a gore table) did
 //   nothing in the game (log 22:13-22:15) and is gone.
+//   v0.10 vehicles (Kevin 11.12.2026: ~80 km/h sometimes tears a leg off, sometimes nothing; wish: a deadly impact from
+//   about 60 km/h should practically always take a limb; bullets and blasts unchanged). Two findings in the machine code:
+//   (1) the game's vehicle chance is 0 unless the ped was ALREADY in state 3-6 (on the ground) when hit (7. Lesung) -
+//       ini fahrzeug_immer drops that one condition (1 byte);
+//   (2) the chance itself is 0.25 when everything else passes (0.5 .. 0.95 only for info+0x324 > 35, which the collision
+//       path builds as 0), so the x3 roll of v0.9 gives 76 % - ini fahrzeug_wurf=voll lets the roll read the game's
+//       1e-6 constant instead (roll 0 .. 0.033 < 0.25: always). See "vehicle limb roll" / "vehicle chance" below.
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -95,7 +102,9 @@ struct Settings {
     float boomFactor = 8.0f;    // gore_explosion: gore counter gain of throwables / heavy weapons (1 = game original)
     float boomRange = 3.0f;     // explosion_reichweite: stage limits of explosion tables x this (1 = game original)
     float boomChance = 2.0f;    // explosion_chance: stage chances of explosion tables x this, at most 1.0
-    bool carX3 = true;          // fahrzeug_x3: the game's vehicle limb roll 3x as likely
+    bool carX3 = true;          // fahrzeug_x3: change the game's vehicle limb roll at all (0 = game original)
+    bool carFull = true;        // fahrzeug_wurf: voll = roll always won (x30.5), 3 = x3.05 like v0.9
+    bool carAlways = true;      // fahrzeug_immer: vehicle chance also for peds still standing when hit
     float bulletFactor = 1.0f;  // gore_kugeln: gore counter gain of all other guns (1 = game original)
     bool dumpTables = true;     // tabellen_log: write every gore table into the log once
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
@@ -136,8 +145,14 @@ void ReadIni(const std::string& path) {
              "# Explosionen: Reichweite der Gore-Stufen mal X und Chance je Stufe mal X (hoechstens 100 %). 1 = Original.\n"
              "explosion_reichweite=3\n"
              "explosion_chance=2\n"
-             "# Fahrzeuge: Glieder reissen beim Ueberfahren 3x so leicht ab (schwere Fahrzeuge weiter oefter). 0 = Original.\n"
+             "# Fahrzeuge: der Abriss-Wurf des Spiels wird leichter gemacht. 0 = Wurf wie im Original (Chance 25 %).\n"
              "fahrzeug_x3=1\n"
+             "# fahrzeug_wurf=voll: der Wurf gelingt immer (100 %), =3: dreimal so leicht wie im Original (76 %).\n"
+             "# Gilt nur, wenn fahrzeug_x3=1.\n"
+             "fahrzeug_wurf=voll\n"
+             "# fahrzeug_immer=1: der Wurf gilt auch, wenn der NPC beim Aufprall noch steht oder laeuft (Anfahren).\n"
+             "# 0 = wie im Original: nur wenn er schon am Boden liegt. Abgerissen wird weiter nur bei toedlichem Aufprall.\n"
+             "fahrzeug_immer=1\n"
              "gore_kugeln=1\n"
              "# Obergrenze: Jede Gore-Stufe gilt nur bis zu einem Schaden. Ist ein Treffer staerker als die hoechste Stufe,\n"
              "# gibt das Spiel GAR KEIN Gore (Granate direkt am Koerper!). 1 = hoechste Stufe gilt auch fuer staerkere Treffer.\n"
@@ -167,6 +182,8 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("explosion_reichweite=", 0) == 0) g_set.boomRange = static_cast<float>(std::atof(line.c_str() + 21));
         else if (line.rfind("explosion_chance=", 0) == 0) g_set.boomChance = static_cast<float>(std::atof(line.c_str() + 17));
         else if (line.rfind("fahrzeug_x3=", 0) == 0) g_set.carX3 = line.substr(12, 1) != "0";
+        else if (line.rfind("fahrzeug_wurf=", 0) == 0) g_set.carFull = line.substr(14, 1) != "3";  // "3" or "voll"
+        else if (line.rfind("fahrzeug_immer=", 0) == 0) g_set.carAlways = line.substr(15, 1) != "0";
         else if (line.rfind("explosion_glieder=", 0) == 0) g_set.blastLimbs = line.substr(18, 1) != "0";
         else if (line.rfind("explosion_ganze_glieder=", 0) == 0) g_set.wholeLimbs = line.substr(24, 1) != "0";
         else if (line.rfind("messung_glieder=", 0) == 0) g_set.limbLab = line.substr(16, 1) != "0";
@@ -383,41 +400,98 @@ void RestoreBlastLimbs() {
     g_blastBone = nullptr;
 }
 
-// ---------------------------------------------------------------- vehicle limb roll x3 (v0.9, ini fahrzeug_x3)
+// ---------------------------------------------------------------- vehicle limb roll (v0.9 / v0.10, ini fahrzeug_x3, fahrzeug_wurf)
 // Read 10.12.2026 (recherche-sperre.md "6. Lesung", checked again by hand): in the gore decision the game asks
 // 0x1426DFFE0 for a limb chance p. It returns 0 for every weapon except the three impact "weapons" CEF2385B,
-// 2335D2E1 (cause of death of every run-over ped in the v0.7/v0.8 logs) and 4C9EF866: then p = 0.25 for a weak impact,
-// 0.5 .. 0.95 for strong ones (info+0x324 > 35, heavier vehicles). Then at 0x1426D8291:
+// 2335D2E1 (cause of death of every run-over ped in the v0.7/v0.8 logs) and 4C9EF866: then p = 0.25 for x <= 35,
+// 0.5 .. 0.95 above (x = info+0x324). Then at 0x1426D8291:
 //     and ecx,7FFF; vcvtsi2ss; vmulss xmm0, [1/32767]; vucomiss p, xmm0; jbe <no limb>
-// The mod lets the vmulss read a constant that already exists in the game, 1e-5 (0x146163E70), instead of
-// 1/32767 (0x14615A2AC): the roll runs 0 .. 0.328 instead of 0 .. 1, every p counts 3.05x (p >= 0.33 always).
-// Bullets and blasts have p = 0 and stay "never" (0 > roll is false). Change = the disp32 of that one instruction,
-// written once at start like the corpse window; both constants checked first. [eigene Lösung]
+// The mod lets the vmulss read a constant that already exists in the game instead of 1/32767 (0x14615A2AC):
+//   fahrzeug_wurf=3    -> 1e-5 (0x146163E70): roll 0 .. 0.328, every p counts 3.05x; p = 0.25 wins 25001 of 32768 = 76 %
+//   fahrzeug_wurf=voll -> 1e-6 (0x145FC6F00, read by 2683 float instructions of the game, 120 of them vmulss; read
+//                         11.12.2026, "8. Lesung"): roll 0 .. 0.0328, below the smallest p the game returns (0.25) -> always.
+// Bullets and blasts have p = 0 and stay "never" (0 > roll is false, also for roll = 0). Change = the disp32 of that
+// one instruction, written once at start like the corpse window; both constants checked first. [eigene Lösung]
 constexpr const char* kSigCarRoll = "81 E1 FF 7F 00 00 C5 F2 2A C1 C5 FA 59 05 ?? ?? ?? ?? C5 F8 2E F8 0F 86";
 constexpr int kCarRollDisp = 14;
-constexpr std::int32_t kCarRollMove = 0x146163E70 - 0x14615A2AC;  // from the 1/32767 constant to the 1e-5 constant
+constexpr std::int32_t kCarRollMove3 = 0x146163E70 - 0x14615A2AC;     // from the 1/32767 constant to the 1e-5 constant
+constexpr std::int32_t kCarRollMoveFull = 0x145FC6F00 - 0x14615A2AC;  // ... to the 1e-6 constant
+constexpr float kCarMinChance = 0.25f;                                // smallest p of 0x1426DFFE0 (0x146159CA4)
 Patch g_carRoll;
 void ApplyCarRoll() {
     std::uint8_t* hit = nullptr;
     const int hits = FindSig(kSigCarRoll, &hit);
-    if (hits != 1) return Log("fahrzeug-x3: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    if (hits != 1) return Log("fahrzeug-wurf: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
     std::uint8_t* disp = hit + kCarRollDisp;
     const std::int32_t before = ReadImm(disp);
+    const std::int32_t move = g_set.carFull ? kCarRollMoveFull : kCarRollMove3;
+    const float wantK = g_set.carFull ? 1.0e-6f : 1.0e-5f;
     float oldK = 0, newK = 0;
     std::memcpy(&oldK, RipTarget(disp, 4), 4);
-    std::memcpy(&newK, RipTarget(disp, 4) + kCarRollMove, 4);
-    if (std::fabs(oldK * 32767.0f - 1.0f) > 1e-4f || std::fabs(newK - 1.0e-5f) > 1e-9f)
-        return Log("fahrzeug-x3: FEHLER konstanten %g / %g unerwartet - nichts geaendert", oldK, newK);
-    if (!WriteImm(disp, before + kCarRollMove)) return Log("fahrzeug-x3: FEHLER schreiben nicht erlaubt - nichts geaendert");
+    std::memcpy(&newK, RipTarget(disp, 4) + move, 4);
+    if (std::fabs(oldK * 32767.0f - 1.0f) > 1e-4f || std::fabs(newK / wantK - 1.0f) > 1e-4f)
+        return Log("fahrzeug-wurf: FEHLER konstanten %g / %g unerwartet - nichts geaendert", oldK, newK);
+    if (!WriteImm(disp, before + move)) return Log("fahrzeug-wurf: FEHLER schreiben nicht erlaubt - nichts geaendert");
     g_carRoll.imm = disp;
     g_carRoll.original = before;
-    Log("fahrzeug-x3: an, %ls+0x%llX wurf x1/32767 -> x1e-5 (chance x%.2f)", g_mod.name,
-        static_cast<unsigned long long>(disp - g_mod.base), oldK / newK);
+    const float top = 32767.0f * newK;  // highest roll; a chance above it always wins
+    Log("fahrzeug-wurf: an (%s), %ls+0x%llX wurf x1/32767 -> x%g (chance x%.2f, wurf hoechstens %.4f, chance 0.25 -> %s)",
+        g_set.carFull ? "voll" : "3", g_mod.name, static_cast<unsigned long long>(disp - g_mod.base), newK, oldK / newK, top,
+        top < kCarMinChance ? "immer" : "76 %");
 }
 void RestoreCarRoll() {
     if (!g_carRoll.imm) return;
     WriteImm(g_carRoll.imm, g_carRoll.original);
     g_carRoll.imm = nullptr;
+}
+
+// ---------------------------------------------------------------- vehicle chance without "already down" (v0.10, ini fahrzeug_immer)
+// Read 11.12.2026 (recherche-sperre.md "7. Lesung", checked again in "8. Lesung"): the vehicle chance 0x1426DFFE0 starts with
+//     0x1426DFFF6  test byte [info+0x230], 0x0E ; jne <go on> ; jmp <p = 0>
+// info+0x230 is a snapshot of the hit ped taken when the damage info is built (0x14152DAD0): bit 2 = state 5/6,
+// bit 4 = state 4, bit 8 = state 3. A ped that still stands or walks when the car hits it has none of them -> p = 0, the
+// roll can never win (Kevin's tests: 40-90 km/h never, a ped already lying sometimes). Bit 0x10 of the same byte means
+// "the hit has a body part" (0x14152D950); the function demands it anyway a few lines later (0x1426E00A2, same info
+// object: rcx and the 5th argument are both [E+0x28], 0x1426D824C / 0x141C06962). The mod changes the mask 0x0E to
+// 0x1E: the test also passes with bit 0x10, so the state is no longer required. One byte, written once at start, the
+// old byte must be 0x0E; restored on unload. The function has one caller (0x1426D8260) and still returns 0 for every
+// weapon but the three impact hashes -> bullets and blasts unchanged. Everything behind it stays: damage > 1, part
+// present, and the gore decision's own "deadly or badly hurt" condition (dil). [eigene Lösung] - no VI mod does this
+// yet; built from the corpse-window write pattern + the game's own test.
+constexpr const char* kSigCarAlways = "F6 81 30 02 00 00 ?? 75 08 EB 67";
+constexpr int kCarAlwaysOffset = 6;  // the imm8 of the test
+constexpr std::uint8_t kCarAlwaysOld = 0x0E, kCarAlwaysNew = 0x1E;
+std::uint8_t* g_carAlways = nullptr;
+
+bool WriteByte(std::uint8_t* at, std::uint8_t value) {  // same steps as WriteImm, one byte
+    DWORD old = 0;
+    if (!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old)) return false;
+    *at = value;
+    DWORD dummy = 0;
+    VirtualProtect(at, 1, old, &dummy);
+    FlushInstructionCache(GetCurrentProcess(), at, 1);
+    return true;
+}
+
+void ApplyCarAlways() {
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigCarAlways, &hit);
+    if (hits != 1) return Log("fahrzeug-immer: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* at = hit + kCarAlwaysOffset;
+    const std::uint8_t before = *at;
+    if (before != kCarAlwaysOld)
+        return Log("fahrzeug-immer: FEHLER byte %02X statt %02X an %ls+0x%llX - nichts geaendert", before, kCarAlwaysOld, g_mod.name,
+                   static_cast<unsigned long long>(at - g_mod.base));
+    if (!WriteByte(at, kCarAlwaysNew))
+        return Log("fahrzeug-immer: FEHLER schreiben nicht erlaubt (VirtualProtect %lu) - nichts geaendert", GetLastError());
+    g_carAlways = at;
+    Log("fahrzeug-immer: an, %ls+0x%llX maske %02X -> %02X, gelesen %02X", g_mod.name,
+        static_cast<unsigned long long>(at - g_mod.base), before, kCarAlwaysNew, *at);
+}
+void RestoreCarAlways() {
+    if (!g_carAlways) return;
+    if (*g_carAlways == kCarAlwaysNew) WriteByte(g_carAlways, kCarAlwaysOld);  // only if the byte is still ours
+    g_carAlways = nullptr;
 }
 
 // ---------------------------------------------------------------- gore strength per weapon class
@@ -900,8 +974,9 @@ void ScriptMain(void*) {
         for (;;) shvi::wait(1000);
     }
     Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f, explosion_reichweite=%.1f, "
-        "explosion_chance=%.1f, fahrzeug_x3=%d)", g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor,
-        g_set.bulletFactor, g_set.boomRange, g_set.boomChance, g_set.carX3 ? 1 : 0);
+        "explosion_chance=%.1f, fahrzeug_x3=%d, fahrzeug_wurf=%s, fahrzeug_immer=%d)", g_set.windowS, g_set.log ? 1 : 0,
+        g_set.boomFactor, g_set.bulletFactor, g_set.boomRange, g_set.boomChance, g_set.carX3 ? 1 : 0,
+        g_set.carFull ? "voll" : "3", g_set.carAlways ? 1 : 0);
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
     if (!FindGameModule(build, &g_mod)) {
         Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
@@ -912,6 +987,9 @@ void ScriptMain(void*) {
                          g_set.openTopGun || g_set.boomRange != 1.0f || g_set.boomChance != 1.0f) &&
                         ResolveStores();
     if (g_set.carX3) ApplyCarRoll();
+    else Log("fahrzeug-wurf: aus (ini fahrzeug_x3=0) - wurf wie im original");
+    if (g_set.carAlways) ApplyCarAlways();
+    else Log("fahrzeug-immer: aus (ini) - chance nur fuer npcs am boden, wie im original");
     if (g_set.blastLimbs) ApplyBlastLimbs();
     if (!g_set.log) {
         for (;;) {
@@ -940,4 +1018,5 @@ extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
     RestoreGoreFactors();   // and its original gore tables
     RestoreBlastLimbs();    // and skel_root for blasts
     RestoreCarRoll();       // and its vehicle roll
+    RestoreCarAlways();     // and the "already down" condition of the vehicle chance
 }

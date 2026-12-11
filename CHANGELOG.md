@@ -7,6 +7,24 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.10.0] - 11.12.2026
+
+### Hinzugefügt
+
+- `fahrzeug_immer=1` (Standard an): Die Fahrzeug-Chance des Spiels (0x1426DFFE0) verlangte, dass der NPC beim Aufprall
+  schon am Boden liegt (Zustand 3–6, `test byte [info+0x230], 0x0E` bei 0x1426DFFF6) – beim Anfahren war die Chance
+  deshalb immer 0. Der Mod ändert ein Byte (0x1426DFFFC: Maske `0E` → `1E`), damit gilt die Chance auch für stehende
+  und laufende NPCs. Vorab-Prüfung: Signatur genau 1 Treffer, altes Byte muss `0E` sein; beim Entladen zurück.
+  Kugeln und Explosionen bleiben unberührt (Chance dort weiter 0). Quelle: recherche-sperre.md, 7. und 8. Lesung.
+- `fahrzeug_wurf=voll|3` (Standard `voll`): `voll` lässt den Abriss-Wurf (0x1426D829B) die vorhandene Konstante 1e-6
+  (0x145FC6F00) lesen statt 1/32767 – der Wurf liegt dann bei höchstens 0,033 und damit immer unter der kleinsten
+  Chance des Spiels (0,25) → 100 %. `3` = wie v0.9 (Konstante 1e-5, 76 % bei Chance 0,25).
+
+### Geändert
+
+- Log-Zeile des Wurfs heißt jetzt `fahrzeug-wurf: an (voll|3), …` statt `fahrzeug-x3: an, …`.
+- `fahrzeug_x3` bleibt der Hauptschalter für den Wurf (0 = Wurf wie im Original); alte ini-Dateien gelten weiter.
+
 ## [0.9.1] - 10.12.2026
 
 ### Geändert

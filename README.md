@@ -24,6 +24,9 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 - `better-gore: aus (better-gore.ini enabled=0)`: der Mod ist ausgeschaltet
 - `better-gore: warte auf native …`: ScriptHook VI kennt einen benötigten Spielbefehl noch nicht
 - `better-gore: gestartet`: alle Spielbefehle sind da, der Mod arbeitet
+- `better-gore: fahrzeug-immer: an, …+0x26DFFFC maske 0E -> 1E, gelesen 1E`: Fahrzeug-Chance gilt auch für stehende
+  NPCs (ini `fahrzeug_immer`, v0.10.0); `FEHLER …` = nichts geändert
+- `better-gore: fahrzeug-wurf: an (voll|3), …`: Abriss-Wurf geändert (ini `fahrzeug_x3`, `fahrzeug_wurf`)
 - `better-gore: spieler da …` / `kein spieler - zurueckgesetzt`
 
 ## Bauen
