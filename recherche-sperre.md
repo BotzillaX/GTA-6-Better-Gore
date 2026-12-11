@@ -408,3 +408,67 @@ info+0x1E0 (0x144BBD95E, ggf. | 0x200) = Flags des Erzeugers (0x14152DA51). Der 
   0x14382A88E → 0x14152D976). Preis: hier fragt das Spiel nicht nach „tödlich“ – ein harter Aufprall (> 15,0) kann
   auch einem Überlebenden ein Glied nehmen.
 - `messung_fahrzeug=1`: je Ped Komp+0xA60 lesen (neu = Abriss vorbereitet), Zustand vor dem Tod, Spieler-Tempo.
+
+## 10. Lesung: was nach dem Auftrag 0x1000 passiert – Knochen ja, Glied nein (11.12.2026)
+(capstone + pefile, Wegwerf-Skripte gelöscht. Nur gelesen.) Anlass: Test Kevin 11.12. 15:05–15:08 mit v0.11
+(`fahrzeug-aufprall: an … gelesen 12`): 10× `aufprall-abriss vorbereitet` bei 62–341 km/h, 4 Tode `2335D2E1` mit
+`abriss_vorbereitet=ja`, kein Glied ab; zweimal schauen Knochen aus einem Körperteil.
+
+### Belegt (im Code gesehen)
+**Abriss-Satz R** (Konstruktor 0x141BFC6F0): R+0 Ped-Id, R+0x50 Teil, R+0x60 Maske (u64), R+0x68 = 0xE4DF46D5
+(Gore-Datensatz-Hash), **R+0x6C/+0x6D/+0x6E = 0**. Auftrags-Abarbeiter: R = rsp+0x90 (0x144BC47F4), 0x141BFC6F0(R)
+(0x144BC48B2), R+0x60 = info+0x158 (0x144BC49B9), dann 0x1433A8E00(Objekt, R) (0x144BC4B1B / 0x144BC4C1D).
+Gore-Entscheidung (Kugeln, Explosionen, Fahrzeug-Wurf): R = rsp+0xE0, **R+0x6D = 1** (0x1426D7D8B, eindeutig).
+
+**0x1433A8E00 (Abriss ausführen):** Ped aus R+0 (sonst nichts), Maske R+0x60 ≠ 0, Freigabe 0x1433A9680 (außer R+0x6E).
+Schleife über die Teile 0..23 (Liste 0x1463FA6C0 = 0,1,…,23), je gesetztem Masken-Bit r13:
+- r13 ≤ 1 (Kopf): eigener Weg (Tags 0x378AD10C/0x2F9EEF6E, Kopf-Sperrbits 0x144EF6280 +0x2E/+0xBA Bit 0x20).
+- 3 ≤ r13 ≤ 0x16: Sperrbits 0x144EF6280 +0x2E/+0xBA Bit 0x40 → überspringen. Dann
+  - R+0x6D == 1 (Gore-Entscheidung): 0x1433A9730(Objekt, r13, R+0x68, Ped) (0x1433A909E);
+  - R+0x6D == 0 (**Aufprall**): 0x1433A9B50(Objekt, r13, R) (0x1433A93F8) = zusätzlich 0x145044930(Typ, Id) muss
+    falsch sein, dann dieselbe 0x1433A9730, danach optional Teil-Modell/Knochen-Arbeit (0x142D92C70 je Knochen der
+    Teil-Daten +0x48, Modell [Teil-Daten+0x68]); Rückgabe 1, sobald 0x1433A9730 durch ist (0x1433AA5D2).
+  - Erfolg → Bit bleibt in rbx; **nur für r13 ≥ 0xF** zusätzlich 0x140997150 → 0x145028560 → 0x144F82240(…, Winkel
+    45°–60° zufällig: 45,0 @0x146159B90, 60,0 @0x146159AE0, ×π/180 @0x146159B38, 2) (0x1433A940B–0x1433A94BC).
+- r13 == 0x17: eigener Weg (0x140997150 mit 0x17).
+- Ende: 0x141328020 + **0x145CEEFC0(Ped, Maske) = D+0x180 |= angewendete Teile** (0x1433A9632; D = [Komp+0x20],
+  Komp = 0x145049640(Id), gleicher Code wie 0x144DB7B80); bei rbx ≠ 0 Ereignis 0x145895480(R) (virtuell).
+- 0x1433A9730 (Prüfung je Teil): Ped-Tags verbieten einzelne Teile (z. B. 0xE44451CC für 4/5/0xF/0x10, 0xEE21E2CB für
+  7/8/0x11/0x12, 0x4D88DE50 für 0xA/0xB/0x13/0x14, 0x5B065133 für 0xD/0xE/0x15/0x16), 0x1452DF110, Teil-Daten
+  0x140997150(r13, Ped, R+0x68) ≠ 0.
+
+**Welches Teil der Aufprall abtrennt (0x14382AF4B–0x14382AFB0):**
+- `setae dil` = `0,2 ≥ LCG·1/32767` → dil = 1 in 20 %. 0x145ECB060(1) = zweiter Wurf → Verschiebung 1…4
+  (Schwellen-Konstanten in 0x145ECB06E/0x145ECB0A7/0x145ECB0B7). 0x1433A8D00(R, Kontakt-Teil, Verschiebung, dil):
+  Teil = 0x141A99A80(Teil, dil); 0x145874BB0(R, Teil, Verschiebung).
+- dil = 1 → ganzes Glied/Unterglied (0xF..0x16). 0x145874BB0: Teil − 3 ≥ 12 → 0x141B77B50 = Bit setzen, **keine
+  Verschiebung**.
+- dil = 0 → getroffener Abschnitt (3..14, je Glied drei: 3/6/9/12 rumpfnah, 4/7/10/13 Mitte, 5/8/11/14 Ende);
+  0x145874BB0 **ersetzt** die Maske je nach Verschiebung durch den Nachbar-Abschnitt (Bitgruppen 0x1248 / 0x2490,
+  Verschiebung 1…4 → −2…+2 Abschnitte, z. B. rumpfnah + 3 → Mitte, + 4 → Ende).
+- Gore-Entscheidung zum Vergleich: Fahrzeug-Wurf 0x1426D8506 `0x1433A8D00(R, Teil, 0, 1)` = **immer ganzes Glied**
+  (dieser Weg gab Kevin mit v0.9.1 „ganzes Bein ab“); Zähler-Weg (Kugeln/Explosionen) 0x1426D8ABC `(R, Teil, 0, 0)` =
+  getroffener Abschnitt ohne Verschiebung.
+- Konstanten nachgeprüft: 0,2 @0x146159F8C (`CD CC 4C 3E`), 1/32767 @0x14615A2AC, 1,0 @0x145FC6ED8, 0,5 @0x145FC6EDC.
+  float32: 32767 · (1/32767) = 1,0 genau → mit Schwelle 1,0 gilt `1,0 ≥ Wurf` immer (`setae` bei Gleichheit wahr).
+- Signatur (genau 1 Treffer in .text): `48 8B 05 ?? ?? ?? ?? C5 FA 10 0D ?? ?? ?? ?? 89 C1 48 C1 E8 20 48 69 C9 A7 FA DC
+  5C 48 01 C1 48 89 0D ?? ?? ?? ?? 81 E1 FF 7F 00 00 C5 EA 2A C1 C5 FA 59 05 ?? ?? ?? ?? C5 F8 2E C8 40 0F 93 C7`
+  (0x14382AF4B), disp32 der Schwelle bei +11 (0x14382AF56), Befehlsende +15.
+- Teile-Maske lesbar (Messung): 0x144DB7B80 eindeutig: `idx = (Id>>17)&0x1F; E = 0x14ABBF3B0 + idx·0x238; n = u32[E+0x14];
+  col = u8[E+0x4D]; slot = u16[[E+0x20] + ((Id&0x1FFFF)·n + col)·2]; Komp = [[E+0x30]+col·16] + slot·[[E+0x30]+col·16+8]`;
+  Maske = u64 [[Komp+0x20]+0x180].
+
+### Vermutung
+- Die Knochen, die Kevin sah, sind der 80-%-Zweig „getroffener Abschnitt“ (Abschnitt weg, Rest des Glieds hängt, Knochen
+  sichtbar). Nicht belegt, welche Optik zu welchem Bit gehört; die v0.12-Messung (`aufprall-ergebnis … (stueck|ganzes_glied)`)
+  zeigt es zusammen mit Kevins Blick.
+- Die übrigen 8 von 10 vorbereiteten Abrissen ohne sichtbare Wirkung: entweder Abschnitt klein/weit weggeflogen, oder
+  0x1433A8E00 hat abgelehnt (0x145044930, Ped-Tags in 0x1433A9730, Teil-Sperrbits). Die Messung trennt das: „keins“ = abgelehnt.
+- Zerquetschen (Kevins Idee) kommt in diesem Weg nicht vor: keine Abfrage eines zweiten Kontakts zwischen Vorbereitung
+  (0x14382AF4B) und Ausführung (0x1433A8E00) gefunden. 0x145044930 (nur im Aufprall-Weg) ist für Peds 0x144E59120
+  (Komponente Zeile +0x12, Bitmaske) – Bedeutung offen.
+
+### Umsetzung v0.12.0
+- `fahrzeug_ganzes_glied=immer` (Standard): disp32 0x14382AF56 → 1,0 (Verschiebung −0x1930B4 → Ziel 0x145FC6ED8);
+  `=halb` → 0,5 (0x145FC6EDC); `=0` Original. Kugeln/Explosionen laufen nicht durch 0x1438289A0.
+- `messung_fahrzeug=1`: je vorbereitetem Abriss 1 s später `aufprall-ergebnis … teile_neu=0x… (ganzes_glied|stueck|keins)`.

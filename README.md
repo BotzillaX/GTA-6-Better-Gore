@@ -29,10 +29,15 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 - `better-gore: fahrzeug-wurf: an (voll|3), …`: Abriss-Wurf geändert (ini `fahrzeug_x3`, `fahrzeug_wurf`)
 - `better-gore: fahrzeug-aufprall: an, …+0x4BC48A3 maske 02 -> 12, gelesen 12`: der Abriss, den das Spiel beim
   Zusammenstoß vorbereitet, gilt auch für stehende NPCs (ini `fahrzeug_aufprall`, v0.11.0); `FEHLER …` = nichts geändert
-- `better-gore: fahrzeug-messung: an, …`: Messung je Aufprall/Tod läuft (ini `messung_fahrzeug`, braucht `log=1`)
-- `better-gore: aufprall-abriss vorbereitet ped=… vor_ms=… tempo=… km/h zustand_vorher=… jetzt=… tot=… fix=…`: das Spiel
-  hat bei diesem NPC einen Abriss vorbereitet
-- `better-gore: tod ped=… ursache=… tempo=… km/h zustand_vorher=… abriss_vorbereitet=ja|nein fix=an|aus`: je Tod
+- `better-gore: fahrzeug-ganzes-glied: an (immer|halb), …+0x382AF56 chance ganzes glied 0.2 -> 1, gelesen 1`: der
+  Aufprall-Abriss trennt immer (bzw. zur Hälfte) das ganze Glied statt nur des getroffenen Stücks (ini
+  `fahrzeug_ganzes_glied`, v0.12.0); `FEHLER …` = nichts geändert
+- `better-gore: fahrzeug-messung: an, …, teile ok`: Messung je Aufprall/Tod läuft (ini `messung_fahrzeug`, braucht `log=1`)
+- `better-gore: aufprall-abriss vorbereitet ped=… vor_ms=… tempo=… km/h zustand_vorher=… jetzt=… tot=… teile_vorher=0x… fix=…`:
+  das Spiel hat bei diesem NPC einen Abriss vorbereitet
+- `better-gore: aufprall-ergebnis ped=… teile_neu=0x… (ganzes_glied|stueck|anderes|keins) … ganzes_glied=ja|nein`: 1 s
+  danach, was das Spiel wirklich abgetrennt hat (`keins` = abgelehnt)
+- `better-gore: tod ped=… ursache=… tempo=… km/h zustand_vorher=… abriss_vorbereitet=ja|nein teile=0x… (…) fix=an|aus`: je Tod
 - `better-gore: spieler da …` / `kein spieler - zurueckgesetzt`
 
 ## Bauen

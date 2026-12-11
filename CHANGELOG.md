@@ -7,6 +7,21 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.12.0] - 11.12.2026
+
+### Hinzugefügt
+
+- `fahrzeug_ganzes_glied=immer|halb|0` (Standard `immer`): Der Aufprall-Abriss des Spiels wählt selbst, was abgeht
+  (recherche-sperre.md, 10. Lesung): 20 % das ganze Glied (Teile 0xF..0x16), 80 % nur den getroffenen Abschnitt
+  (Teile 3..14), den ein zweiter Wurf noch am Glied entlang verschiebt (0x14382AF4B, 0x145ECB060, 0x145874BB0). Der Mod
+  lässt den Vergleich `0,2 ≥ Wurf` die vorhandene Konstante 1,0 (0x145FC6ED8, `immer`) bzw. 0,5 (0x145FC6EDC, `halb`)
+  lesen – ein disp32 bei 0x14382AF56. Vorab-Prüfung: Signatur genau 1 Treffer, altes Ziel 0,2, neues 1,0/0,5; beim
+  Entladen zurück. Kugeln und Explosionen laufen nicht durch den Kollisions-Handler 0x1438289A0.
+- Messung (`messung_fahrzeug=1`): je vorbereitetem Aufprall-Abriss 1 s später
+  `aufprall-ergebnis ped=… teile_neu=0x… (ganzes_glied|stueck|anderes|keins) teile_jetzt=0x… ganzes_glied=ja|nein fix_glied=…`
+  aus der Teile-Maske des NPC (D+0x180, nur gelesen). `aufprall-abriss vorbereitet` hat `teile_vorher=0x…`, die
+  `tod`-Zeile `teile=0x… (…)`, die Bilanz `(ganzes_glied=… stueck=… keins=…)`.
+
 ## [0.11.0] - 11.12.2026
 
 ### Hinzugefügt

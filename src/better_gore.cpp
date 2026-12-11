@@ -46,6 +46,14 @@
 //   (1 byte, mask 02 -> 12). ini messung_fahrzeug logs per death the player speed, the ped state before the hit and
 //   whether the game prepared a tear (comp+0xA60) - one run shows which of the two locks it was. See
 //   "the collision's own limb tear" and "vehicle lab" below.
+//   v0.12 vehicles (Kevin's test 11.12.2026 15:05-15:08, v0.11 on: 10 tears prepared at ~340 km/h, 4 deaths, no limb off,
+//   twice bones sticking out of a body part). 10. Lesung: the collision picks WHICH piece to tear by a roll of its own
+//   (0x14382AF4B): 20 % the whole limb (0x141A99A80 mode 1, pieces 0xF..0x16 - the same mode the gore decision uses for
+//   its vehicle roll, 0x1426D8506, which gave Kevin "a whole leg off" with v0.9.1), 80 % only the hit section (pieces
+//   3..14), then shifted along the limb by a second roll (0x145ECB060 -> 0x145874BB0). ini fahrzeug_ganzes_glied=immer
+//   lets that compare read the game's 1.0 instead of 0.2 (one disp32, like fahrzeug_wurf), =halb reads 0.5.
+//   The vehicle lab now also reads the ped's "missing parts" mask (D+0x180, written by 0x145CEEFC0 at the end of
+//   0x1433A8E00) and logs per prepared tear which pieces were really applied. See "whole limb on impact" below.
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -73,7 +81,10 @@
 //         684 (used there, natives checked with native_exists); SDK natives_full.hpp:4279 / 15455
 //     impact component, comp+0xA60, game ms, ped state table       - game routines 0x1450F21C0, 0x14382AFD4, 0x144DC06C0,
 //         0x144E23950 (recherche-sperre.md "9. Lesung"), rebuilt with ReadProcessMemory like the limb lab
-//   [Vermutung] marked in the code: none new; the meaning of order+0x568 bit 4 (second way into the tear) is not known.
+//     missing-parts mask D+0x180 (v0.12)                           - game routines 0x144DB7B80 / 0x141328020 / 0x145CEEFC0
+//         (recherche-sperre.md "10. Lesung"), rebuilt with ReadProcessMemory
+//   [Vermutung] marked in the code: the meaning of order+0x568 bit 4 (second way into the tear) is not known; that the
+//   bones Kevin saw are the 80 % "hit section" branch is not proven (v0.12 lab shows it, see "whole limb on impact").
 //
 // Dropped after the lab builds v0.1-v0.3 (log-proven): EXPLODE_PED_HEAD only deals damage, no gore; the damage record
 // of a corpse never changes; GET_PED_BONE_COORDS(31086) is not the head in VI.
@@ -120,6 +131,7 @@ struct Settings {
     bool carAlways = true;      // fahrzeug_immer: vehicle chance also for peds still standing when hit
     bool carImpact = true;      // fahrzeug_aufprall: the collision's own limb tear also for peds still standing (v0.11)
     bool carLab = true;         // messung_fahrzeug: one line per impact tear / death with speed + state (needs log=1)
+    int carWhole = 2;           // fahrzeug_ganzes_glied: 2 = immer (1.0), 1 = halb (0.5), 0 = game original (0.2) (v0.12)
     float bulletFactor = 1.0f;  // gore_kugeln: gore counter gain of all other guns (1 = game original)
     bool dumpTables = true;     // tabellen_log: write every gore table into the log once
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
@@ -171,6 +183,9 @@ void ReadIni(const std::string& path) {
              "# fahrzeug_aufprall=1: der Abriss, den das Spiel beim Zusammenstoss selbst vorbereitet, wird auch ausgefuehrt,\n"
              "# wenn der NPC beim Aufprall noch steht oder laeuft (v0.11). 0 = wie im Original: nur wenn er schon am Boden liegt.\n"
              "fahrzeug_aufprall=1\n"
+             "# fahrzeug_ganzes_glied: was der Aufprall-Abriss abtrennt. immer = immer das ganze Glied (v0.12),\n"
+             "# halb = halbe-halbe ganzes Glied / nur das getroffene Stueck, 0 = wie im Original (20 % ganzes Glied)\n"
+             "fahrzeug_ganzes_glied=immer\n"
              "# messung_fahrzeug=1: je Aufprall-Abriss und je Tod eine Zeile mit Tempo und Zustand ins shvi.log (braucht log=1)\n"
              "messung_fahrzeug=1\n"
              "gore_kugeln=1\n"
@@ -206,6 +221,10 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("fahrzeug_immer=", 0) == 0) g_set.carAlways = line.substr(15, 1) != "0";
         else if (line.rfind("fahrzeug_aufprall=", 0) == 0) g_set.carImpact = line.substr(18, 1) != "0";
         else if (line.rfind("messung_fahrzeug=", 0) == 0) g_set.carLab = line.substr(17, 1) != "0";
+        else if (line.rfind("fahrzeug_ganzes_glied=", 0) == 0) {
+            const std::string v = line.substr(22, 1);  // "i"mmer, "h"alb, "0"
+            g_set.carWhole = v == "0" ? 0 : v == "h" ? 1 : 2;
+        }
         else if (line.rfind("explosion_glieder=", 0) == 0) g_set.blastLimbs = line.substr(18, 1) != "0";
         else if (line.rfind("explosion_ganze_glieder=", 0) == 0) g_set.wholeLimbs = line.substr(24, 1) != "0";
         else if (line.rfind("messung_glieder=", 0) == 0) g_set.limbLab = line.substr(16, 1) != "0";
@@ -567,6 +586,58 @@ void RestoreCarImpact() {
     g_carImpact = nullptr;
 }
 
+// ---------------------------------------------------------------- whole limb on impact (v0.12, ini fahrzeug_ganzes_glied)
+// Read 11.12.2026 (recherche-sperre.md "10. Lesung"). Kevin's test with v0.11 (15:05-15:08): 10 tears prepared, no limb
+// off, twice bones out of a body part. The collision handler picks the piece before it builds the tear mask:
+//   0x14382AF4B  mov rax,[lcg]; vmovss xmm1,[0.2 @0x146159F8C]; ...; and ecx,7FFF; vcvtsi2ss; vmulss xmm0,[1/32767];
+//                vucomiss xmm1,xmm0; setae dil                 -> dil = 1 in 20 % ("whole limb")
+//   0x14382AF9D  0x145ECB060(1) -> shift 1..4 (roll of its own)
+//   0x14382AFB0  0x1433A8D00(mask, contact part, shift, dil): piece = 0x141A99A80(part, dil)
+//                dil = 1: whole limb / lower limb, pieces 0xF..0x16 (shift is ignored for them, 0x145874BB0 -> 0x141B77B50)
+//                dil = 0: the hit section, pieces 3..14, moved up/down the limb by the shift (0x145874BB0)
+// The gore decision (bullets and its own vehicle roll) calls the same 0x1433A8D00 with dil = 1 for the vehicle roll
+// (0x1426D8506) - that path gave Kevin "a whole leg off" with v0.9.1 - and with 0 for counter hits (0x1426D8ABC).
+// The mod lets the vmovss read another constant that already exists in the game: 1.0 (0x145FC6ED8, "immer": the roll is
+// at most 32767 * 1/32767 = 1.0, 1.0 >= roll always, checked in float32) or 0.5 (0x145FC6EDC, "halb"). Change = the disp32
+// of that one instruction, written once at start; old target must be 0.2 and the new one 1.0/0.5. The instruction is
+// inside the collision handler 0x1438289A0, after the impact tear check 0x142D7B1D0 - bullets (0x141F9ED70) and blasts
+// (0x144BBD8D0) never run it. [eigene Lösung] - no VI mod does this; same pattern as fahrzeug_wurf.
+constexpr const char* kSigCarWhole =
+    "48 8B 05 ?? ?? ?? ?? C5 FA 10 0D ?? ?? ?? ?? 89 C1 48 C1 E8 20 48 69 C9 A7 FA DC 5C 48 01 C1 48 89 0D ?? ?? ?? ?? "
+    "81 E1 FF 7F 00 00 C5 EA 2A C1 C5 FA 59 05 ?? ?? ?? ?? C5 F8 2E C8 40 0F 93 C7";
+constexpr int kCarWholeDisp = 11;                                     // disp32 of vmovss xmm1, [rip+x] (0x14382AF56)
+constexpr std::int32_t kCarWholeMoveAll = 0x145FC6ED8 - 0x146159F8C;   // from 0.2 to the game's 1.0
+constexpr std::int32_t kCarWholeMoveHalf = 0x145FC6EDC - 0x146159F8C;  // ... to the game's 0.5
+Patch g_carWhole;
+void ApplyCarWhole() {
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigCarWhole, &hit);
+    if (hits != 1) return Log("fahrzeug-ganzes-glied: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* disp = hit + kCarWholeDisp;
+    const std::int32_t before = ReadImm(disp);
+    const bool all = g_set.carWhole == 2;
+    const std::int32_t move = all ? kCarWholeMoveAll : kCarWholeMoveHalf;
+    const float want = all ? 1.0f : 0.5f;
+    float oldC = 0, newC = 0;
+    std::memcpy(&oldC, RipTarget(disp, 4), 4);
+    std::memcpy(&newC, RipTarget(disp, 4) + move, 4);
+    if (oldC != 0.2f || newC != want)
+        return Log("fahrzeug-ganzes-glied: FEHLER konstanten %g / %g unerwartet - nichts geaendert", oldC, newC);
+    if (!WriteImm(disp, before + move)) return Log("fahrzeug-ganzes-glied: FEHLER schreiben nicht erlaubt - nichts geaendert");
+    g_carWhole.imm = disp;
+    g_carWhole.original = before;
+    float now = 0;
+    std::memcpy(&now, RipTarget(disp, 4), 4);
+    Log("fahrzeug-ganzes-glied: an (%s), %ls+0x%llX chance ganzes glied 0.2 -> %g, gelesen %g", all ? "immer" : "halb",
+        g_mod.name, static_cast<unsigned long long>(disp - g_mod.base), newC, now);
+}
+void RestoreCarWhole() {
+    if (!g_carWhole.imm) return;
+    const std::int32_t ours = g_carWhole.original + (g_set.carWhole == 2 ? kCarWholeMoveAll : kCarWholeMoveHalf);
+    if (ReadImm(g_carWhole.imm) == ours) WriteImm(g_carWhole.imm, g_carWhole.original);  // only if still ours
+    g_carWhole.imm = nullptr;
+}
+
 // ---------------------------------------------------------------- gore strength per weapon class
 // Every weapon variant W points at a gore profile ([W+0x68], a store entry). Its data GD holds stages
 // {float damage limit, float probability, int counter gain} (12 bytes). A hit adds the gain of the first stage whose
@@ -815,9 +886,20 @@ constexpr const char* kSigImpactComp =
     "04 48 48 3D FF FF 00 00 74 ?? 48 8B 0D ?? ?? ?? ?? 48 0F AF 81 88 03 00 00 48 03 81 80 03 00 00 C3";
 constexpr const char* kSigGameTime = "8B 15 ?? ?? ?? ?? E9 05 00 00 00 CC CC CC CC CC 89 C8 F7 D8 39 D1 F7 D1 0F 47 C1 01 D0 C3";
 constexpr const char* kSigPedState = "81 E1 FF FF 01 00 81 F9 FF FF 01 00 74 0C 48 8B 05 ?? ?? ?? ?? 0F B6 04 08 C3";
-std::uintptr_t g_iStride = 0, g_iTable = 0, g_iPool = 0, g_gameTime = 0, g_stateTable = 0;
+// v0.12: missing-parts mask. 0x1433A8E00 ends with 0x145CEEFC0(ped, mask): D+0x180 |= the pieces it really applied
+// (D = [comp+0x20], comp = 0x145049640(id), same code and table as 0x144DB7B80, which 0x141328020 uses to read it).
+// Bits: 1 head, 3..14 limb sections (3 per limb), 0xF..0x16 whole limb / lower limb (10. Lesung).
+//   idx = (id >> 17) & 0x1F; E = T + idx*0x238; n = u32[E+0x14]; col = u8[E+0x4D] (0xFF none);
+//   slot = u16[u64[E+0x20] + ((id & 0x1FFFF)*n + col)*2] (0xFFFF none); P = u64[E+0x30]; comp = [P+col*16] + slot*[P+col*16+8]
+constexpr const char* kSigPartsComp =
+    "B8 11 05 00 00 48 8D 15 ?? ?? ?? ?? C4 E2 78 F7 C1 4C 69 C0 38 02 00 00 41 8B 44 10 14 85 C0 74 ?? 4C 01 C2 44 0F B6 "
+    "42 4D 41 81 F8 FF 00 00 00 74 ?? 81 E1 FF FF 01 00 4C 8B 4A 20 0F AF C1 44 01 C0 41 0F B7 04 41 48 3D FF FF 00 00 75 "
+    "03 31 C0 C3 48 8B 4A 30";
+constexpr std::uint64_t kWholeLimbBits = 0xFFull << 15;  // pieces 0xF..0x16
+constexpr std::uint64_t kSectionBits = 0xFFFull << 3;    // pieces 3..14
+std::uintptr_t g_iStride = 0, g_iTable = 0, g_iPool = 0, g_gameTime = 0, g_stateTable = 0, g_partsTable = 0;
 bool g_carLab = false, g_hasSpeed = false;
-int g_tears = 0;
+int g_tears = 0, g_tearWhole = 0, g_tearSection = 0, g_tearNone = 0;
 
 void ResolveCarLab() {
     std::uint8_t* hit = nullptr;
@@ -831,10 +913,12 @@ void ResolveCarLab() {
     if (n == 1) g_gameTime = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 2, 4));
     n = FindSig(kSigPedState, &hit);
     if (n == 1) g_stateTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 17, 4));
+    n = FindSig(kSigPartsComp, &hit);
+    if (n == 1) g_partsTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 8, 4));  // lea rdx, [rip+x] -> table T
     g_hasSpeed = shvi::native_exists("GET_ENTITY_SPEED") && shvi::native_exists("GET_VEHICLE_PED_IS_USING");
-    Log("fahrzeug-messung: an, komponente %ls+0x%llX, spielzeit %s, zustand %s, tempo %s", g_mod.name,
+    Log("fahrzeug-messung: an, komponente %ls+0x%llX, spielzeit %s, zustand %s, tempo %s, teile %s", g_mod.name,
         static_cast<unsigned long long>(comp - g_mod.base), g_gameTime ? "ok" : "FEHLT", g_stateTable ? "ok" : "FEHLT",
-        g_hasSpeed ? "ok" : "FEHLT");
+        g_hasSpeed ? "ok" : "FEHLT", g_partsTable ? "ok" : "FEHLT");
 }
 
 std::uint32_t PedId(const Ref& ped) {
@@ -853,6 +937,27 @@ int PedState(std::uint32_t id) {  // = 0x144E23950(id); -1 = unknown
     const std::uint32_t i = id & 0x1FFFFu;
     const auto table = g_stateTable ? Rd<std::uintptr_t>(g_stateTable) : 0;
     return (i == 0x1FFFFu || !table) ? -1 : Rd<std::uint8_t>(table + i);
+}
+bool PartsMask(std::uint32_t id, std::uint64_t* out) {  // = [[0x144DB7B80(id)+0x20]+0x180]; false = unknown
+    *out = 0;
+    if (!g_partsTable || (id & 0x1FFFFu) == 0x1FFFFu) return false;
+    const std::uintptr_t E = g_partsTable + ((id >> 17) & 0x1Fu) * 0x238ull;
+    const auto n = Rd<std::uint32_t>(E + 0x14);
+    const auto col = Rd<std::uint8_t>(E + 0x4D);
+    if (!n || col == 0xFF) return false;
+    const std::uint32_t row = (id & 0x1FFFFu) * n + col;  // 32-bit like the game (imul eax, ecx; add eax, r8d)
+    const auto slot = Rd<std::uint16_t>(Rd<std::uintptr_t>(E + 0x20) + 2ull * row);
+    if (slot == 0xFFFF) return false;
+    const auto P = Rd<std::uintptr_t>(E + 0x30);
+    if (!P) return false;
+    const auto comp = Rd<std::uintptr_t>(P + 16ull * col) + slot * Rd<std::uint64_t>(P + 16ull * col + 8);
+    const auto D = comp ? Rd<std::uintptr_t>(comp + 0x20) : 0;
+    if (!D) return false;
+    *out = Rd<std::uint64_t>(D + 0x180);
+    return true;
+}
+const char* PartsKind(std::uint64_t bits) {
+    return (bits & kWholeLimbBits) ? "ganzes_glied" : (bits & kSectionBits) ? "stueck" : bits ? "anderes" : "keins";
 }
 
 // player speed: every 100 ms, the highest value of the last 2 s counts (the impact itself slows the car down)
@@ -877,6 +982,8 @@ struct Probe {
     std::uint32_t stamp = 0, seenMs = 0, tearMs = 0;
     int state = -1, aliveState = -1;
     bool known = false, comp = false;
+    std::uint64_t parts = 0, tearParts = 0;  // v0.12: missing-parts mask now / before the last prepared tear
+    bool partsKnown = false, tearOpen = false;
 };
 std::vector<Probe> g_probes;
 
@@ -895,13 +1002,35 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead) {
     const std::uintptr_t C = ImpactComp(id);
     const int state = PedState(id);
     const std::uint32_t stamp = C ? Rd<std::uint32_t>(C + 0xA60) : 0;
-    if (pr->known && C && stamp != pr->stamp) {
-        pr->tearMs = now;
-        ++g_tears;
-        Log("aufprall-abriss vorbereitet ped=%s vor_ms=%u tempo=%.0f km/h zustand_vorher=%d jetzt=%d tot=%d fix=%s", Id(p),
-            g_gameTime ? Rd<std::uint32_t>(g_gameTime) - stamp : 0u, SpeedKmh(now), pr->aliveState, state, dead ? 1 : 0,
-            g_carImpact ? "an" : "aus");
+    std::uint64_t parts = 0;
+    const bool partsOk = PartsMask(id, &parts);
+    // v0.12: result of the last prepared tear, 1 s later (the order worker runs after the collision): which pieces the
+    // game really applied (D+0x180 new bits). "keins" = 0x1433A8E00 refused (or the ped was out of reach).
+    // A second tear within that second closes the first one with the mask seen before it.
+    const bool newTear = pr->known && C && stamp != pr->stamp;
+    if (pr->tearOpen && (now - pr->tearMs >= 1000 || newTear)) {
+        pr->tearOpen = false;
+        const std::uint64_t seen = newTear ? pr->parts : parts;
+        const std::uint64_t added = (newTear || partsOk) ? seen & ~pr->tearParts : 0;
+        const char* kind = PartsKind(added);
+        if (added & kWholeLimbBits) ++g_tearWhole;
+        else if (added & kSectionBits) ++g_tearSection;
+        else ++g_tearNone;
+        Log("aufprall-ergebnis ped=%s teile_neu=0x%llX (%s) teile_jetzt=0x%llX ganzes_glied=%s fix_glied=%s", Id(p),
+            static_cast<unsigned long long>(added), kind, static_cast<unsigned long long>(seen),
+            (added & kWholeLimbBits) ? "ja" : "nein", g_carWhole.imm ? (g_set.carWhole == 2 ? "immer" : "halb") : "aus");
     }
+    if (newTear) {
+        pr->tearMs = now;
+        pr->tearOpen = pr->partsKnown;  // only measurable if we knew the mask before
+        pr->tearParts = pr->parts;
+        ++g_tears;
+        Log("aufprall-abriss vorbereitet ped=%s vor_ms=%u tempo=%.0f km/h zustand_vorher=%d jetzt=%d tot=%d teile_vorher=0x%llX fix=%s",
+            Id(p), g_gameTime ? Rd<std::uint32_t>(g_gameTime) - stamp : 0u, SpeedKmh(now), pr->aliveState, state, dead ? 1 : 0,
+            static_cast<unsigned long long>(pr->parts), g_carImpact ? "an" : "aus");
+    }
+    pr->parts = parts;
+    pr->partsKnown = partsOk;
     if (!dead) pr->aliveState = state;
     pr->state = state;
     pr->stamp = stamp;
@@ -956,9 +1085,10 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
             continue;
         }
         // abriss_vorbereitet: the game prepared an impact tear on this ped within the last 3 s (comp+0xA60 changed)
-        Log("tod ped=%s ursache=%08X gruppe=%08X tempo=%.0f km/h zustand_vorher=%d abriss_vorbereitet=%s%s fix=%s", Id(p),
-            cause, cause ? N::GET_WEAPONTYPE_GROUP(cause) : 0u, SpeedKmh(now), pr->aliveState,
+        Log("tod ped=%s ursache=%08X gruppe=%08X tempo=%.0f km/h zustand_vorher=%d abriss_vorbereitet=%s%s teile=0x%llX (%s) fix=%s",
+            Id(p), cause, cause ? N::GET_WEAPONTYPE_GROUP(cause) : 0u, SpeedKmh(now), pr->aliveState,
             pr->tearMs && now - pr->tearMs <= 3000 ? "ja" : "nein", pr->comp ? "" : " (keine aufprall-komponente)",
+            static_cast<unsigned long long>(pr->parts), pr->partsKnown ? PartsKind(pr->parts) : "unbekannt",
             g_carImpact ? "an" : "aus");
     }
     g_alive.swap(alive);
@@ -968,8 +1098,8 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
         else ++i;
     if (now - g_statMs >= 60000) {
         g_statMs = now;
-        Log("bilanz: tode=%d schuesse=%d auf_leichen=%d davon_nach_10s=%d aufprall_abriss=%d", g_deaths, g_shots, g_corpseShots,
-            g_lateShots, g_tears);
+        Log("bilanz: tode=%d schuesse=%d auf_leichen=%d davon_nach_10s=%d aufprall_abriss=%d (ganzes_glied=%d stueck=%d keins=%d)",
+            g_deaths, g_shots, g_corpseShots, g_lateShots, g_tears, g_tearWhole, g_tearSection, g_tearNone);
     }
 }
 
@@ -1175,10 +1305,11 @@ void ScriptMain(void*) {
         for (;;) shvi::wait(1000);
     }
     Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f, explosion_reichweite=%.1f, "
-        "explosion_chance=%.1f, fahrzeug_x3=%d, fahrzeug_wurf=%s, fahrzeug_immer=%d, fahrzeug_aufprall=%d, messung_fahrzeug=%d)",
+        "explosion_chance=%.1f, fahrzeug_x3=%d, fahrzeug_wurf=%s, fahrzeug_immer=%d, fahrzeug_aufprall=%d, fahrzeug_ganzes_glied=%s, "
+        "messung_fahrzeug=%d)",
         g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor, g_set.bulletFactor, g_set.boomRange, g_set.boomChance,
         g_set.carX3 ? 1 : 0, g_set.carFull ? "voll" : "3", g_set.carAlways ? 1 : 0, g_set.carImpact ? 1 : 0,
-        g_set.carLab ? 1 : 0);
+        g_set.carWhole == 2 ? "immer" : g_set.carWhole == 1 ? "halb" : "0", g_set.carLab ? 1 : 0);
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
     if (!FindGameModule(build, &g_mod)) {
         Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
@@ -1194,6 +1325,8 @@ void ScriptMain(void*) {
     else Log("fahrzeug-immer: aus (ini) - chance nur fuer npcs am boden, wie im original");
     if (g_set.carImpact) ApplyCarImpact();
     else Log("fahrzeug-aufprall: aus (ini) - aufprall-abriss nur fuer npcs am boden, wie im original");
+    if (g_set.carWhole) ApplyCarWhole();
+    else Log("fahrzeug-ganzes-glied: aus (ini) - 20 %% ganzes glied, sonst das getroffene stueck, wie im original");
     if (g_set.blastLimbs) ApplyBlastLimbs();
     if (!g_set.log) {
         for (;;) {
@@ -1226,4 +1359,5 @@ extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
     RestoreCarRoll();       // and its vehicle roll
     RestoreCarAlways();     // and the "already down" condition of the vehicle chance
     RestoreCarImpact();     // and the "already down" condition of the collision's own tear
+    RestoreCarWhole();      // and the 20 % whole-limb roll of that tear
 }

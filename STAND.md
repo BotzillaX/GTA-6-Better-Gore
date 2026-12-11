@@ -1,9 +1,9 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.11.0 – wie 0.10.0, dazu der eigene Aufprall-Abriss des Spiels auch für stehende NPCs
-  (`fahrzeug_aufprall`) und eine Fahrzeug-Messung je Tod (`messung_fahrzeug`). Gebaut 11.12.2026,
-  **noch nicht installiert, noch nicht getestet**. Rückfall: v0.10.0 in `releases\`.
+- **Version:** 0.12.0 – wie 0.11.0, dazu `fahrzeug_ganzes_glied` (Aufprall-Abriss trennt das ganze Glied statt nur
+  des getroffenen Stücks) und die Teile-Messung je Aufprall-Abriss. Gebaut 11.12.2026, **noch nicht installiert, noch
+  nicht getestet**. Rückfall: v0.11.0 in `releases\`.
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
@@ -11,7 +11,53 @@ Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-B
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
 zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
 
-## Nächster Test (v0.11.0) – Abriss beim Anfahren
+## Nächster Test (v0.12.0) – ganzes Glied beim Anfahren
+
+Soll (Kevin 11.12.2026): Beim schnellen Anfahren fällt ein Glied wirklich ab; Knochen sichtbar ist erwünscht, aber nicht
+statt des Glieds. Ist mit v0.11.0 (15:05–15:08): 10 Abrisse vorbereitet (62–341 km/h), 4 Tode mit
+`abriss_vorbereitet=ja`, kein Glied ab, zweimal Knochen aus einem Körperteil.
+
+Ursache (10. Lesung, recherche-sperre.md): Der Aufprall-Abriss wählt selbst, was abgeht – 20 % das ganze Glied
+(Teile 0xF..0x16), 80 % nur den getroffenen Abschnitt (Teile 3..14), der noch zufällig am Glied entlang verschoben wird
+(0x14382AF4B, 0x145ECB060, 0x145874BB0). Der Fahrzeug-Wurf der Gore-Entscheidung nimmt dagegen **immer** das ganze Glied
+(0x1426D8506) – das war Kevins „ganzes Bein ab“ mit v0.9.1. [Vermutung] Die Knochen sind der 80-%-Zweig.
+
+| Stelle | Original | v0.12.0 | Schalter (Standard) |
+|---|---|---|---|
+| 0x14382AF56, disp32 von `vmovss xmm1, [0,2]` vor `setae dil` | → 0,2 (0x146159F8C): 20 % ganzes Glied | → 1,0 (0x145FC6ED8): immer; `halb` → 0,5 (0x145FC6EDC) | `fahrzeug_ganzes_glied=immer` |
+
+| Nr | Schritt (Kevin spielt normal) | Erwartete Log-Zeile / Beobachtung | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 1 | Spiel geladen | `better-gore: geladen v0.12.0` | | | |
+| 2 | Spiel geladen | `better-gore: fahrzeug-ganzes-glied: an (immer), larp-image-…+0x382AF56 chance ganzes glied 0.2 -> 1, gelesen 1` | | | |
+| 3 | Spiel geladen | `better-gore: fahrzeug-messung: an, …, teile ok` | | | |
+| 4 | 5–10 NPCs mit ≥ 60 km/h anfahren (gern 300+ km/h) | je Abriss `aufprall-ergebnis … (ganzes_glied) … ganzes_glied=ja`; **ganzes Glied ab: ja** | | | |
+| 5 | NPC langsam anrempeln, er überlebt | kein `aufprall-ergebnis` mit `ganzes_glied` – wenn doch: Preis aus v0.11 (harter Aufprall ohne Tod) | | | |
+| 6 | Gegenprobe Kugeln: Pistole auf lebenden NPC, Granate daneben | wie in v0.11 (kein Unterschied) | | | |
+
+Auswertung Schritt 4 (beweist, wo es hängt):
+- `(ganzes_glied)` und Glied ab → **Ja**.
+- `(ganzes_glied)` und kein Glied ab → das Spiel trägt das Glied als fehlend ein, zeigt es aber nicht → nächste Lesung
+  in 0x1433A9B50 (Teil-Modell, nur Aufprall-Weg) bzw. Ereignis 0x145895480.
+- `(keins)` → 0x1433A8E00 hat abgelehnt (0x145044930, Ped-Tags in 0x1433A9730, Teil-Sperrbits) – dann dort weiterlesen.
+- Gegenprobe Knochen: mit `fahrzeug_ganzes_glied=0` sollten Knochen-Fälle `(stueck)` zeigen (beweist die Vermutung).
+
+### Preis und Rückweg (v0.12.0)
+- `immer`: der Aufprall-Abriss trennt nie mehr nur ein Stück ab → die Knochen-Optik (80-%-Zweig) fällt beim Anfahren weg.
+  Kevin wünscht beides: `halb` = je etwa die Hälfte ganzes Glied / Stück mit Knochen. Kevin entscheidet nach dem Test.
+- `fahrzeug_ganzes_glied=0` = Original (20 %). Gilt nur für den Kollisions-Handler 0x1438289A0, nicht für Kugeln/Explosionen
+  und nicht für die drei anderen Aufprall-Funktionen mit Auftrag 0x1000 (0x142D78DD0, 0x142D8AEE0, 0x1424FC9B0 – deren
+  eigene Teile-Wahl nicht gelesen).
+- Risiko wie v0.9/v0.10: 4 Byte im Spielcode, Prüfsummen des Spiels nicht untersucht.
+
+## Test v0.11.0 – Abriss beim Anfahren (erledigt: teilweise)
+
+Kevin 11.12. 15:05–15:08, Trainer-Boost (~340 km/h), Log per Skript: Zeilen 1–3 da (`fahrzeug-aufprall: an … gelesen 12`),
+`aufprall_abriss=10`, 4 Tode `2335D2E1` mit `abriss_vorbereitet=ja`. **Kein Glied ab**, aber zweimal Knochen aus einem
+Körperteil (NPCs nur angefahren, nicht eingeklemmt). → Die Sperre im Abarbeiter ist offen; was abgeht, entscheidet der
+20/80-Wurf (10. Lesung) → v0.12.0.
+
+## Alter Testplan v0.11.0
 
 Soll (Kevin 11.12.2026): Ein tödlicher Fahrzeug-Aufprall reißt praktisch immer ein Glied ab. Kugeln und Explosionen
 wie bisher. Ist mit v0.10.0 (Test 14:37–14:38): bis ~340 km/h angefahren, 4 Tode (`2335D2E1` ×3, `4C9EF866` ×1),
@@ -151,8 +197,8 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.11.0 installieren (ini-Zeilen `fahrzeug_aufprall=1`, `messung_fahrzeug=1` ergänzen), Logbuch-Zeile | Leiter | 1 |
-| Test v0.11.0 oben, Schritte 1–6 in einem Lauf | Kevin | 2 |
-| shvi.log per Skript auswerten (Zeilen 1–3, `tod`-Zeilen mit `abriss_vorbereitet` zählen), Tabelle füllen | Claude | 3 |
-| Je nach Ergebnis: fertig / Freigabe 0x1433A8E00 lesen / Sperre vor dem Abarbeiter lesen | Claude | 4 |
-| Danach entscheiden: `fahrzeug_immer`/`fahrzeug_wurf` (v0.10, wirkungslos beim Anfahren) behalten oder entfernen | Kevin | 5 |
+| v0.12.0 installieren (ini-Zeile `fahrzeug_ganzes_glied=immer` ergänzen), Logbuch-Zeile | Leiter | 1 |
+| Test v0.12.0 oben, Schritte 1–6 in einem Lauf | Kevin | 2 |
+| shvi.log per Skript auswerten (`aufprall-ergebnis` nach `ganzes_glied`/`stueck`/`keins` zählen), Tabelle füllen | Claude | 3 |
+| Je nach Ergebnis: fertig / 0x1433A9B50 lesen / Ablehnung in 0x1433A8E00 lesen | Claude | 4 |
+| `immer` oder `halb` (Knochen + Glied) als Standard; `fahrzeug_immer`/`fahrzeug_wurf` behalten oder entfernen | Kevin | 5 |
