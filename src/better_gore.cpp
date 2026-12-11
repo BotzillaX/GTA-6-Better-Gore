@@ -65,6 +65,22 @@
 //       robin over thigh L/R, upper arm L/R. See "aimed blast bone" below for the blocks and what is NOT assumed.
 //   (3) impact lab extended (recherche-aufprall-anzeige.md point 5): piece numbers, class abschnitt/glied, the ped's
 //       entry in the gore keeper [0x14AB56D88] (bone count, part mask), distance player-ped.
+//   v0.14 (Kevin 11.12.2026 after the v0.13 run 16:15-16:22: 13 grenades on one corpse, 6 without effect, the pieces
+//   that came off belonged to the part the blast really hit, not to our bone; decision "Weg 2": a code cave for blasts
+//   only, and it has to work). 12. Lesung (recherche-explosion.md) before building:
+//   (1) the gore decision reaches 0x1426D8B14 whenever the roll is won and 0x144E72540(ped) is false - also when the hit
+//       part was the torso and nothing came off. There the game adds the limb bits of H+0xA (always 0 for blasts) to the
+//       piece mask R+0x60 (R = rsp+0xE0) with 0x141B77B50 = `or [R+0x60], 1 << n`.
+//   (2) pieces 3/6/9/12 are the FAR end of each limb (hand / foot), 4/7/10/13 the middle, 5/8/11/14 the piece next to
+//       the body: 0x1426D8D8A-0x1426D9733 maps "only bit 3" to SKEL_L_HAND, bit 4 to skel_l_forearm, "only bit 6" to
+//       SKEL_R_HAND, bit 7 to skel_r_forearm, "only bit 9" to skel_l_foot, bit 10 to skel_l_calf. So proposal C as written
+//       (`or sil, byte`) would only take hands and feet. The cave therefore ORs a 64-bit mask straight into R+0x60 - the
+//       inline form of the game's own 0x141B77B50 - with all three pieces of each chosen limb (ini explosion_glied_teile).
+//   (3) after the block the game cuts the mask by weapon class (0x1426D8B9B-0x1426D8BDD): blast-class weapons whose
+//       weapon data lacks flag 0x40 at +0x16E lose pieces 5/8/11/14 (`and 0xFFFFB6DF`). That fits v0.9 / v0.13 (thigh /
+//       upper arm bone: nothing came off). ini explosion_ansatz turns that one mask into "keep all" (imm32, like the
+//       other value patches). The table dump prints the flag per weapon variant (glied_ansatz=).
+//   See "limb cave for blasts" below. [eigene Loesung]
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -104,6 +120,17 @@
 //         0x1433A8D00, 0x1433A9730 (0x1433A9A93-0x1433A9B3E)
 //     NOT assumed: which piece number a bone gives (runtime data, 11. Lesung "Vermutung"). The pick is round robin; a
 //     bone is skipped only after the lab itself saw twice that this bone added exactly this one piece bit.
+//   Limb cave for blasts v0.14 (ini explosion_mehrere_glieder / explosion_ansatz) [eigene Loesung], blocks:
+//     memory within +-2 GB of the patch: VirtualQuery walk + VirtualAlloc - shvi src/core/trampoline.cpp:32-58 (GPL-3.0-
+//         or-later, commit bfb9a3e; shvi hooks the game with it under larp)
+//     5-byte jmp rel32 + NOPs, original instructions first in the cave, jump back behind them - MinHook src/hook.c /
+//         trampoline.c (TsudaKageyu/minhook, BSD-2-Clause), same layout
+//     other threads stopped while the 9 bytes are written, retry while one of them is inside the range - MinHook
+//         src/hook.c Freeze / ProcessThreadIPs (pattern only, no code copied)
+//     "is this a blast": mov ecx,[r14+0x78]; mov edx,[r14+0x7C]; xor r8d,r8d; xor r9d,r9d; call 0x1452F70D0; cmp eax,7
+//         - the game's own sequence at 0x141700F81-0x141700F92; the call target is taken from that very call
+//     add pieces: or qword [rsp+0x140], mask - what the game's 0x141B77B50 does (0x1426D8B23-0x1426D8B30)
+//     VirtualProtect -> write -> restore + FlushInstructionCache - as for every other patch of this mod
 //   Impact lab v0.13 (read only):
 //     gore keeper V = [0x14AB56D88], entries [V+0x10], count u16 [V+0x18], 0x38 bytes each: +0 ped pointer, +0xC bone
 //         count (u32), +0x10 bone list, +0x28 part mask (u64)       - recherche-aufprall-anzeige.md (11. Lesung): read
@@ -135,6 +162,7 @@
 #include <cstring>
 #include <cwchar>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -168,7 +196,10 @@ struct Settings {
     bool blastLimbs = true;     // explosion_glieder: blasts that miss the body hit an arm/leg instead of the body root
     bool wholeLimbs = false;    // explosion_ganze_glieder: only thigh / upper arm (whole limb) instead of calf / forearm too
     bool limbLab = false;       // messung_glieder: log the limb counters of peds nearby (lab v0.6, needs log=1)
-    bool blastAimed = true;     // explosion_gezielt: blast bone fixed until a blast was seen, then round robin (v0.13); 0 = 100-ms clock
+    bool blastAimed = false;    // explosion_gezielt: blast bone fixed until a blast was seen, then round robin (v0.13); 0 = 100-ms clock
+    int caveLimbs = -1;         // explosion_mehrere_glieder: -1 = wechsel (0x05 / 0x0A in turn), 0 = off, 1..15 = limb bits (v0.14)
+    bool caveAllPieces = true;  // explosion_glied_teile: alle = all three pieces of a limb, ansatz = only the piece next to the body
+    bool blastAttach = true;    // explosion_ansatz: blast-class weapons may tear the pieces next to the body (5/8/11/14) (v0.14)
     bool blastLab = true;       // messung_explosion: one line per blast and ped nearby (v0.13, needs log=1)
 };
 Settings g_set;
@@ -233,8 +264,19 @@ void ReadIni(const std::string& path) {
              "explosion_ganze_glieder=0\n"
              "# explosion_gezielt=1: der Knochen wechselt nicht mehr alle 100 ms per Zufall, sondern bleibt stehen, bis eine\n"
              "# Explosion gesehen wurde, und geht dann reihum weiter: Oberschenkel links/rechts, Oberarm links/rechts (v0.13).\n"
-             "# Nie nur Unterschenkel/Unterarm. 0 = wie bis v0.12 (Zufall per Uhr, explosion_ganze_glieder gilt wieder)\n"
-             "explosion_gezielt=1\n"
+             "# Nie nur Unterschenkel/Unterarm. 0 = Zufall per Uhr (Standard seit v0.14: die Hoehle trennt die Glieder)\n"
+             "explosion_gezielt=0\n"
+             "# explosion_mehrere_glieder: wie viele Glieder eine Explosion zusaetzlich abtrennt (v0.14, Code-Hoehle, nur\n"
+             "# Explosionen). wechsel = abwechselnd linker Arm + linkes Bein (5) und rechter Arm + rechtes Bein (10): zwei\n"
+             "# Granaten fuer alle vier. 15 = alle vier bei jeder Explosion. Sonst Bitmaske 1..15: 1 linker Arm, 2 rechter Arm,\n"
+             "# 4 linkes Bein, 8 rechtes Bein. 0 = aus (Original)\n"
+             "explosion_mehrere_glieder=wechsel\n"
+             "# explosion_glied_teile: alle = Hand + Unterarm + Oberarm bzw. Fuss + Unterschenkel + Oberschenkel (Standard),\n"
+             "# ansatz = nur das Stueck am Rumpf (das Glied bleibt in einem Stueck)\n"
+             "explosion_glied_teile=alle\n"
+             "# explosion_ansatz=1: Explosionen duerfen auch die Stuecke am Rumpf abtrennen (Oberarm/Oberschenkel). Im Original\n"
+             "# streicht das Spiel sie fuer Explosions-Waffen ohne Sonder-Kennzeichen. 0 = wie im Original\n"
+             "explosion_ansatz=1\n"
              "# messung_explosion=1: je Explosion und je NPC/Leiche im Umkreis von 12 m eine Zeile ins shvi.log (braucht log=1)\n"
              "messung_explosion=1\n"
              "# messung_glieder=1: Glied-Zaehler der NPCs im Umkreis ins shvi.log (Labor, braucht log=1)\n"
@@ -267,6 +309,12 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("messung_glieder=", 0) == 0) g_set.limbLab = line.substr(16, 1) != "0";
         else if (line.rfind("explosion_gezielt=", 0) == 0) g_set.blastAimed = line.substr(18, 1) != "0";
         else if (line.rfind("messung_explosion=", 0) == 0) g_set.blastLab = line.substr(18, 1) != "0";
+        else if (line.rfind("explosion_mehrere_glieder=", 0) == 0) {
+            const int v = std::atoi(line.c_str() + 26);  // "wechsel" (or anything that is no number 0..15) = -1
+            g_set.caveLimbs = line.substr(26, 1) == "0" ? 0 : (v >= 1 && v <= 15) ? v : -1;
+        }
+        else if (line.rfind("explosion_glied_teile=", 0) == 0) g_set.caveAllPieces = line.substr(22, 2) != "an";  // "ansatz"
+        else if (line.rfind("explosion_ansatz=", 0) == 0) g_set.blastAttach = line.substr(17, 1) != "0";
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
     g_set.boomFactor = clampFactor(g_set.boomFactor);
@@ -512,6 +560,263 @@ void RestoreBlastLimbs() {
     DWORD dummy = 0;
     VirtualProtect(const_cast<LONG*>(g_blastBone), 4, g_blastBoneProt, &dummy);
     g_blastBone = nullptr;
+}
+
+// ---------------------------------------------------------------- limb cave for blasts (v0.14, ini explosion_mehrere_glieder)
+// Read 11.12.2026 (recherche-explosion.md "12. Lesung"). Gore decision 0x1426D7BA0, after the roll is won:
+//   0x1426D8AFB  call 0x144E72540(ped) ; test al,al ; je 0x1426D8B14     (true -> the block below is skipped)
+//   0x1426D8B14  mov edi,esi ; mov sil,[r15+0xA] ; mov r12,rbp           <- 9 bytes, replaced by jmp cave + 4 nop
+//   0x1426D8B1D  test sil,1 ; je ; lea rcx,[rsp+0xE0] ; mov edx,3 ; call 0x141B77B50 ...  (limb bits of H+0xA)
+// 0x141B77B50(R, n) is `or [R+0x60], 1 << n`. For blasts H+0xA is always 0, so a blast tears at most the one piece of
+// the part it hit. The cave runs the three instructions, asks the game for the damage type of the weapon in r14 with the
+// game's own sequence (0x141700F81) and, for type 7 only, ORs our mask into R+0x60 = [rsp+0x140] - not for the player's
+// own ped (cmp r13 with the pointer the plugin stores, see SetCavePlayer). Then back to
+// 0x1426D8B1D. Everything behind it is the game's own way for several pieces in one event (mask cut by weapon class,
+// 0x1433A8E00 checks and applies every bit on its own, a refused bit does not disturb the others).
+// Why the cave may clobber rax/rcx/rdx/r8-r11/xmm0-5 and the flags: 0x1426D8B14 has one way in, the `je` right behind
+// a call - nothing volatile can be alive there, and the code behind loads rcx/rdx anew before every use and sets the
+// flags with `test sil,1`. rsp is the function's body rsp, the same the game calls with at 0x1426D8B30 (16-aligned,
+// home space free), so the cave calls without touching the stack. No jump in the game's code targets the bytes
+// 0x1426D8B15-0x1426D8B1C (all rel32 of .text and the function's rel8 checked), the 9 bytes have no RIP-relative part.
+// The cave page holds its own counters and the mask and refers to nothing in this plugin: it stays valid without us.
+// Pieces (12. Lesung, 0x1426D8D8A-0x1426D9733): 3/4/5 = left hand / forearm / upper arm, 6/7/8 right arm,
+// 9/10/11 = left foot / calf / thigh, 12/13/14 right leg.
+constexpr const char* kSigCave =
+    "84 C0 74 10 49 89 EC 48 8B AC 24 D0 02 00 00 40 B6 01 EB 7C 89 F7 41 8A 77 0A 49 89 EC 40 F6 C6 01 74 12 48 8D 8C 24 "
+    "E0 00 00 00 BA 03 00 00 00";
+constexpr int kCaveSiteOffset = 20;  // 0x1426D8B14 inside the signature (which starts at 0x1426D8B00)
+constexpr std::uint8_t kCaveOriginal[9] = {0x89, 0xF7, 0x41, 0x8A, 0x77, 0x0A, 0x49, 0x89, 0xEC};
+// the game's own "damage type of this weapon" call (inside 0x141700F30); the call target comes from its rel32
+constexpr const char* kSigDamageType = "8B 4E 78 8B 56 7C 45 31 C0 45 31 C9 E8 ?? ?? ?? ?? 83 F8 07 0F 94 C0";
+constexpr std::uint8_t kDamageTypeHead[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0x41, 0xF6, 0xC1, 0x02, 0x75, 0x1C, 0x44, 0x89, 0xC6, 0xE8};
+constexpr std::size_t kCaveSize = 0x1000, kCavePass = 0x80, kCaveBoom = 0x88, kCaveMask = 0x90, kCavePlayer = 0x98;  // data behind the code
+constexpr std::uint64_t kLimbAll[4] = {0x38, 0x1C0, 0xE00, 0x7000};                            // left arm, right arm, left leg, right leg
+constexpr std::uint64_t kLimbAttach[4] = {1ull << 5, 1ull << 8, 1ull << 11, 1ull << 14};        // only the piece next to the body
+std::uint8_t* g_caveSite = nullptr;
+std::uint8_t* g_cave = nullptr;
+bool g_caveAlt = false;  // wechsel: 0x05 / 0x0A in turn, moved on by the blast tracker
+int g_caveNow = 0;       // limb bits the cave adds right now (0 = cave not in)
+
+std::uint64_t PieceMask(int limbs) {
+    std::uint64_t m = 0;
+    for (int i = 0; i < 4; ++i)
+        if (limbs >> i & 1) m |= g_set.caveAllPieces ? kLimbAll[i] : kLimbAttach[i];
+    return m;
+}
+void SetCaveLimbs(int limbs) {  // one aligned 64-bit store, the cave reads it with one mov
+    if (!g_cave) return;
+    g_caveNow = limbs;
+    InterlockedExchange64(reinterpret_cast<volatile LONG64*>(g_cave + kCaveMask), static_cast<LONG64>(PieceMask(limbs)));
+}
+// The player's ped object (shvi entity_ptr = the object whose +0x9C is the id, same pointer the game holds in r13 at
+// the block, 0x1426D8AF2). The cave skips it: what a blast does to the player stays exactly as in the game. Refreshed
+// every tick (respawn, character switch). 0 until the first tick = nobody is skipped.
+void SetCavePlayer(const Ref& me) {
+    if (!g_cave) return;
+    InterlockedExchange64(reinterpret_cast<volatile LONG64*>(g_cave + kCavePlayer),
+                          static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(shvi::entity_ptr(me))));
+}
+std::uint64_t CaveCount(std::size_t off) {
+    return g_cave ? static_cast<std::uint64_t>(*reinterpret_cast<volatile LONG64*>(g_cave + off)) : 0;
+}
+
+// One free 64-KiB granule within +-0x70000000 of `near` (walk as in shvi trampoline.cpp NewBlock).
+std::uint8_t* AllocNear(const std::uint8_t* nearAt) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    const std::uintptr_t g = si.dwAllocationGranularity, mid = reinterpret_cast<std::uintptr_t>(nearAt), span = 0x70000000;
+    const std::uintptr_t lo = ((mid > span + g ? mid - span : g) + g - 1) / g * g, hi = mid + span;
+    for (std::uintptr_t at = lo; at + kCaveSize <= hi;) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi)) return nullptr;
+        const std::uintptr_t begin = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress), end = begin + mbi.RegionSize;
+        if (mbi.State == MEM_FREE) {
+            const std::uintptr_t start = (at + g - 1) / g * g;
+            if (start + kCaveSize <= end && start + kCaveSize <= hi) {
+                void* p = VirtualAlloc(reinterpret_cast<void*>(start), kCaveSize, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+                const std::uintptr_t got = reinterpret_cast<std::uintptr_t>(p);
+                if (p && got >= lo && got + kCaveSize <= hi) return static_cast<std::uint8_t*>(p);
+                if (p) VirtualFree(p, 0, MEM_RELEASE);  // the OS moved it: never keep an out-of-range block
+            }
+        }
+        if (end <= at) return nullptr;
+        at = end;
+    }
+    return nullptr;
+}
+
+// Writes n (<= 16) code bytes at `at` while every other thread of the process is stopped; gives up (false, nothing
+// written) if after 20 tries a thread still stands inside [busyLo, busyHi) or inside the cave. No heap use and no log
+// between suspend and resume (a stopped thread may hold the heap lock).
+bool WriteCodeStopped(std::uint8_t* at, const std::uint8_t* bytes, std::size_t n, const std::uint8_t* busyLo,
+                      const std::uint8_t* busyHi, DWORD* error) {
+    std::vector<HANDLE> threads;
+    threads.reserve(512);
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return *error = GetLastError(), false;
+    THREADENTRY32 te{};
+    te.dwSize = sizeof(te);
+    const DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))  // all of them, the list grows before any stop
+        if (te.th32OwnerProcessID == pid && te.th32ThreadID != self)
+            if (HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID))
+                threads.push_back(h);
+    CloseHandle(snap);
+    bool done = false;
+    *error = 0;
+    for (int attempt = 0; attempt < 20 && !done && !*error; ++attempt) {
+        for (HANDLE h : threads) SuspendThread(h);
+        bool busy = false;
+        for (HANDLE h : threads) {
+            alignas(16) CONTEXT ctx{};
+            ctx.ContextFlags = CONTEXT_CONTROL;
+            if (!GetThreadContext(h, &ctx)) continue;
+            const auto ip = reinterpret_cast<const std::uint8_t*>(ctx.Rip);
+            if ((ip >= busyLo && ip < busyHi) || (g_cave && ip >= g_cave && ip < g_cave + kCaveSize)) busy = true;
+        }
+        if (!busy) {
+            DWORD old = 0, dummy = 0;
+            if (VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &old)) {
+                std::memcpy(at, bytes, n);
+                VirtualProtect(at, n, old, &dummy);
+                FlushInstructionCache(GetCurrentProcess(), at, n);
+                done = true;
+            } else *error = GetLastError();
+        }
+        for (HANDLE h : threads) ResumeThread(h);
+        if (!done && !*error) Sleep(2);
+    }
+    for (HANDLE h : threads) CloseHandle(h);
+    return done;
+}
+
+void ApplyCave() {
+    std::uint8_t* hit = nullptr;
+    int hits = FindSig(kSigCave, &hit);
+    if (hits != 1) return Log("explosion-mehrere-glieder: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* site = hit + kCaveSiteOffset;
+    if (std::memcmp(site, kCaveOriginal, sizeof(kCaveOriginal)) != 0)
+        return Log("explosion-mehrere-glieder: FEHLER die 9 bytes an %ls+0x%llX sind nicht das original - nichts geaendert", g_mod.name,
+                   static_cast<unsigned long long>(site - g_mod.base));
+    std::uint8_t* callAt = nullptr;
+    hits = FindSig(kSigDamageType, &callAt);
+    if (hits != 1) return Log("explosion-mehrere-glieder: FEHLER schadensart-signatur %d mal gefunden - nichts geaendert", hits);
+    std::uint8_t* damageType = RipTarget(callAt + 13, 4);  // target of the game's own call
+    if (std::memcmp(damageType, kDamageTypeHead, sizeof(kDamageTypeHead)) != 0)
+        return Log("explosion-mehrere-glieder: FEHLER schadensart-funktion an %ls+0x%llX sieht anders aus - nichts geaendert", g_mod.name,
+                   static_cast<unsigned long long>(damageType - g_mod.base));
+    std::uint8_t* cave = AllocNear(site);
+    if (!cave) return Log("explosion-mehrere-glieder: FEHLER kein freier speicher in +-2 GB um die stelle - nichts geaendert");
+
+    std::uint8_t code[kCavePass] = {};
+    std::size_t n = 0;
+    auto put = [&](std::initializer_list<int> b) { for (int x : b) code[n++] = static_cast<std::uint8_t>(x); };
+    auto rel = [&](std::int64_t target) {  // disp32 that ends the instruction: target - address of the next instruction
+        const auto d = static_cast<std::int32_t>(target - (reinterpret_cast<std::int64_t>(cave) + static_cast<std::int64_t>(n) + 4));
+        std::memcpy(code + n, &d, 4);
+        n += 4;
+    };
+    const auto base = reinterpret_cast<std::int64_t>(cave);
+    for (std::uint8_t b : kCaveOriginal) code[n++] = b;  // mov edi,esi ; mov sil,[r15+0xA] ; mov r12,rbp
+    put({0xF0, 0x48, 0xFF, 0x05}), rel(base + kCavePass);  // lock inc qword [passes]
+    put({0x4C, 0x3B, 0x2D}), rel(base + kCavePlayer);      // cmp r13,[player]   (r13 = the ped, 0x1426D8AF2)
+    put({0x74, 0x36});                                     // je back: never add pieces to the player's own ped
+    put({0x41, 0x8B, 0x4E, 0x78});                         // mov ecx,[r14+0x78]
+    put({0x41, 0x8B, 0x56, 0x7C});                         // mov edx,[r14+0x7C]
+    put({0x45, 0x31, 0xC0, 0x45, 0x31, 0xC9});             // xor r8d,r8d ; xor r9d,r9d
+    put({0x48, 0xB8});                                     // mov rax, damageType
+    std::memcpy(code + n, &damageType, 8), n += 8;
+    put({0xFF, 0xD0});                                     // call rax
+    put({0x83, 0xF8, 0x07});                               // cmp eax,7
+    put({0x75, 0x17});                                     // jne back (8 + 7 + 8 bytes)
+    put({0xF0, 0x48, 0xFF, 0x05}), rel(base + kCaveBoom);  // lock inc qword [blasts]
+    put({0x48, 0x8B, 0x05}), rel(base + kCaveMask);        // mov rax,[mask]
+    put({0x48, 0x09, 0x84, 0x24, 0x40, 0x01, 0x00, 0x00}); // or [rsp+0x140],rax   (R+0x60, R = rsp+0xE0)
+    put({0xE9}), rel(reinterpret_cast<std::int64_t>(site) + 9);  // back: jmp 0x1426D8B1D
+    std::memcpy(cave, code, sizeof(code));
+    FlushInstructionCache(GetCurrentProcess(), cave, kCaveSize);
+
+    g_caveAlt = g_set.caveLimbs < 0;
+    const int limbs = g_caveAlt ? 0x05 : g_set.caveLimbs;
+    *reinterpret_cast<std::uint64_t*>(cave + kCaveMask) = PieceMask(limbs);
+
+    std::uint8_t jump[9] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90};
+    const auto d = static_cast<std::int32_t>(cave - (site + 5));
+    std::memcpy(jump + 1, &d, 4);
+    DWORD error = 0;
+    if (!WriteCodeStopped(site, jump, sizeof(jump), site + 1, site + 9, &error)) {
+        VirtualFree(cave, 0, MEM_RELEASE);  // nothing points at it
+        return Log("explosion-mehrere-glieder: FEHLER schreiben nicht moeglich (%s %lu) - nichts geaendert",
+                   error ? "VirtualProtect" : "ein thread stand 20 mal in der stelle", error);
+    }
+    g_cave = cave;
+    g_caveSite = site;
+    g_caveNow = limbs;
+    char mode[32];
+    if (g_caveAlt) std::snprintf(mode, sizeof(mode), "wechsel");
+    else std::snprintf(mode, sizeof(mode), "maske 0x%02X", limbs);
+    Log("explosion-mehrere-glieder: an (%s), %ls+0x%llX hoehle bei %p, teile %s, stueck-maske jetzt 0x%llX (glieder 0x%02X), "
+        "schadensart-funktion %ls+0x%llX, gelesen %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+        mode, g_mod.name, static_cast<unsigned long long>(site - g_mod.base), static_cast<void*>(cave),
+        g_set.caveAllPieces ? "alle" : "ansatz", static_cast<unsigned long long>(PieceMask(limbs)), limbs, g_mod.name,
+        static_cast<unsigned long long>(damageType - g_mod.base), site[0], site[1], site[2], site[3], site[4], site[5], site[6],
+        site[7], site[8]);
+}
+
+void RestoreCave() {
+    if (!g_caveSite) return;
+    std::uint8_t jump[5] = {0xE9, 0, 0, 0, 0};
+    const auto d = static_cast<std::int32_t>(g_cave - (g_caveSite + 5));
+    std::memcpy(jump + 1, &d, 4);
+    DWORD error = 0;
+    // only if the jump is still ours; the cave is freed only after the original is back and nobody stands in it
+    const bool ours = std::memcmp(g_caveSite, jump, 5) == 0;
+    if (ours && WriteCodeStopped(g_caveSite, kCaveOriginal, sizeof(kCaveOriginal), g_caveSite + 1, g_caveSite + 9, &error)) {
+        Sleep(50);  // a thread inside the game's damage-type call returns into the cave: let it leave
+        // second pass (writes the same 9 bytes again): it succeeds only while no thread stands inside the cave
+        if (WriteCodeStopped(g_caveSite, kCaveOriginal, sizeof(kCaveOriginal), g_caveSite + 1, g_caveSite + 9, &error))
+            VirtualFree(g_cave, 0, MEM_RELEASE);
+    }  // else: the jump stays and so does the cave (it needs nothing from this plugin)
+    g_caveSite = nullptr;
+    g_cave = nullptr;
+    g_caveNow = 0;
+}
+
+// ---------------------------------------------------------------- blasts may tear the piece next to the body (v0.14, ini explosion_ansatz)
+// Read 11.12.2026 (12. Lesung). Behind the limb block the gore decision cuts the piece mask by weapon class:
+//   0x1426D8B9B  0x1426E0370(weapon, ped) true          -> and 0xFFFF8007   (no limb piece at all)
+//   0x1426D8BAE  0x1426E03D0 = !0x141700F30 true        -> and 0xFFFF924F   (not blast-class: only 3/6/9/12 = hand / foot)
+//   0x1426D8BC1  0x1426E03E0 false                      -> and 0xFFFFB6DF   (blast-class without the flag: no 5/8/11/14)
+//                0x1426E03E0 true                       -> no cut
+// 0x1426E03E0 = `test byte [[[W+0x30]+0x10]+0x16E], 0x40` (W = weapon variant, 0x140F177D0). The third line is reached
+// only by blast-class weapons (damage type 7, or a gore table with the "all parts" flag, 0x141700F30). The mod changes
+// that one imm32 from 0xFFFFB6DF to 0xFFFFFFFF: blast-class weapons keep the pieces next to the body. Same length, any
+// mix of old and new bytes is a valid `mov rdx, imm32` with a mask between the two. [eigene Loesung], pattern as the
+// corpse window. Without it the cave can only take forearm + hand / calf + foot from such weapons.
+constexpr const char* kSigBlastAttach =
+    "48 C7 C2 4F 92 FF FF 84 C0 75 13 4C 89 F1 E8 ?? ?? ?? ?? 48 C7 C2 DF B6 FF FF 84 C0 75 11 48 8D 8C 24 E0 00 00 00 48 23 51 60";
+constexpr int kBlastAttachOffset = 22;  // imm32 of `mov rdx, 0xFFFFFFFFFFFFB6DF` (0x1426D8BC9)
+constexpr std::int32_t kBlastAttachOld = static_cast<std::int32_t>(0xFFFFB6DFu), kBlastAttachNew = -1;
+std::uint8_t* g_blastAttach = nullptr;
+void ApplyBlastAttach() {
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigBlastAttach, &hit);
+    if (hits != 1) return Log("explosion-ansatz: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* imm = hit + kBlastAttachOffset;
+    const std::int32_t before = ReadImm(imm);
+    if (before != kBlastAttachOld)
+        return Log("explosion-ansatz: FEHLER wert %08X statt %08X an %ls+0x%llX - nichts geaendert", static_cast<std::uint32_t>(before),
+                   static_cast<std::uint32_t>(kBlastAttachOld), g_mod.name, static_cast<unsigned long long>(imm - g_mod.base));
+    if (!WriteImm(imm, kBlastAttachNew)) return Log("explosion-ansatz: FEHLER schreiben nicht erlaubt (VirtualProtect %lu) - nichts geaendert", GetLastError());
+    g_blastAttach = imm;
+    Log("explosion-ansatz: an, %ls+0x%llX maske %08X -> %08X, gelesen %08X (stuecke 5/8/11/14 bleiben fuer explosions-waffen)", g_mod.name,
+        static_cast<unsigned long long>(imm - g_mod.base), static_cast<std::uint32_t>(before), static_cast<std::uint32_t>(kBlastAttachNew),
+        static_cast<std::uint32_t>(ReadImm(imm)));
+}
+void RestoreBlastAttach() {
+    if (!g_blastAttach) return;
+    if (ReadImm(g_blastAttach) == kBlastAttachNew) WriteImm(g_blastAttach, kBlastAttachOld);  // only if still ours
+    g_blastAttach = nullptr;
 }
 
 // ---------------------------------------------------------------- vehicle limb roll (v0.9 / v0.10, ini fahrzeug_x3, fahrzeug_wurf)
@@ -840,8 +1145,11 @@ int ApplyGoreFactors(bool dump) {
             // C24E18BF (group_thrown) and 27F25C0E (cause of the multi-deaths in the v0.1 log). Test v0.5.0 log, 21:16.
             const std::uint8_t cls = Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C) == kDamageExplosion ? kBoom : groupCls;
             if (dump)
-                Log("waffe %08X variante %08X gruppe=%08X art=%u tabelle=%08X", hash, Rd<std::uint32_t>(w + 0x20), group,
-                    Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C), gd ? Rd<std::uint32_t>(gd + 8) : 0u);
+                // v0.14: glied_ansatz = flag 0x40 at [[W+0x30]+0x10]+0x16E, what 0x1426E03E0 tests (12. Lesung): 0 = the game
+                // strips pieces 5/8/11/14 from this blast-class weapon unless explosion_ansatz is on. Read only.
+                Log("waffe %08X variante %08X gruppe=%08X art=%u tabelle=%08X glied_ansatz=%u", hash, Rd<std::uint32_t>(w + 0x20), group,
+                    Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C), gd ? Rd<std::uint32_t>(gd + 8) : 0u,
+                    (Rd<std::uint8_t>(Rd<std::uintptr_t>(Rd<std::uintptr_t>(w + 0x30) + 0x10) + 0x16E) & 0x40u) >> 6);
             if (!gd) continue;
             Users& u = userOf(gd);
             u.use |= cls;
@@ -1281,10 +1589,11 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
         // verwalter_mehr = results where the ped's keeper entry had more bones than before the tear
         Log("bilanz: tode=%d schuesse=%d auf_leichen=%d davon_nach_10s=%d aufprall_abriss=%d (ganzes_glied=%d stueck=%d keins=%d; "
             "glied=%d abschnitt=%d rumpfnah=%d verwalter_mehr=%d) explosionen=%d (zeilen=%d stueck=%d ganzes_glied=%d "
-            "keins_glied_fehlte=%d keins_glied_dran=%d keins_kein_ereignis=%d unbekannt=%d)",
+            "keins_glied_fehlte=%d keins_glied_dran=%d keins_kein_ereignis=%d unbekannt=%d) hoehle_durchlauf=%llu hoehle_explosion=%llu",
             g_deaths, g_shots, g_corpseShots, g_lateShots, g_tears, g_tearWhole, g_tearSection, g_tearNone, g_tearWhole,
             g_tearSection, g_tearAttach, g_tearKeeper, g_blasts, g_blastLines, g_blastSection, g_blastWhole, g_blastGone, g_blastOn,
-            g_blastNoEvent, g_blastUnknown);
+            g_blastNoEvent, g_blastUnknown, static_cast<unsigned long long>(CaveCount(kCavePass)),
+            static_cast<unsigned long long>(CaveCount(kCaveBoom)));
     }
 }
 
@@ -1493,6 +1802,8 @@ struct BlastPed {
 struct BlastWindow {
     bool open = false, event = false;
     std::uint32_t deadline = 0, pollMs = 0, bone = 0;
+    int caveLimbs = 0;                       // v0.14: limb bits the cave held during this blast (0 = cave off)
+    std::uint64_t cavePass = 0, caveBoom = 0;  // cave counters when the window opened
     Ref target{};  // the noted ped nearest to the blast (dead before alive); stays after the close for the next pick
     std::vector<BlastPed> peds;
 };
@@ -1509,10 +1820,11 @@ void ResolveBlastTracker() {
         g_cPool = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x34, 4));
     }
     g_blastTrack = true;
-    Log("explosion-messung: %s, knochen-wahl %s, teile %s, zaehler %s, verwalter %s, umkreis spieler %.0f m, ped %.0f m",
+    Log("explosion-messung: %s, knochen-wahl %s, teile %s, zaehler %s, verwalter %s, umkreis spieler %.0f m, ped %.0f m, hoehle %s",
         g_blastLab ? "an" : "aus (ini)",
         g_aimOn ? "gezielt (reihum)" : g_blastBone ? "uhr (100 ms - knochen in der zeile nur ungefaehr)" : "aus (skel_root)",
-        g_partsTable ? "ok" : "FEHLT", g_cPool ? "ok" : "FEHLT", g_keeperGlobal ? "ok" : "FEHLT", kBlastSphere, kBlastReach);
+        g_partsTable ? "ok" : "FEHLT", g_cPool ? "ok" : "FEHLT", g_keeperGlobal ? "ok" : "FEHLT", kBlastSphere, kBlastReach,
+        !g_cave ? "aus" : g_caveAlt ? "wechsel" : "feste maske");
 }
 
 void AimNext() {
@@ -1584,10 +1896,13 @@ void BlastClose(bool advance) {
         else ++g_blastOn;
         if (g_blastLab)
             Log("explosion-teile ped=%s tot=%d dist=%.0f knochen=%08X (%s) teile_vorher=0x%llX teile_nachher=0x%llX neu=0x%llX (%s) "
-                "zaehler4 %d -> %d glied_vorher_dran=%s abbildung=%s %s spieler_dist=%.1f",
+                "zaehler4 %d -> %d glied_vorher_dran=%s abbildung=%s %s spieler_dist=%.1f maske_hoehle=0x%02X hoehle_durchlauf=+%llu "
+                "hoehle_explosion=+%llu",
                 Id(e.ped), e.dead ? 1 : 0, e.dist, g_bw.bone, b >= 0 ? kBoneInfo[b].name : "skel_root",
                 static_cast<unsigned long long>(e.before), static_cast<unsigned long long>(after),
-                static_cast<unsigned long long>(added), what, e.c4, c4, on, map, KeeperText(Keeper(e.ped)), e.playerDist);
+                static_cast<unsigned long long>(added), what, e.c4, c4, on, map, KeeperText(Keeper(e.ped)), e.playerDist,
+                g_bw.caveLimbs, static_cast<unsigned long long>(CaveCount(kCavePass) - g_bw.cavePass),
+                static_cast<unsigned long long>(CaveCount(kCaveBoom) - g_bw.caveBoom));
         // learn bone -> piece: aimed mode only (bone fixed), the blast really reached the ped, exactly one new section bit
         if (g_aimOn && b >= 0 && b < kAimBones && event && known && added && !(added & ~kSectionBits) && !(added & (added - 1)))
             for (int i = 3; i <= 14; ++i)
@@ -1595,6 +1910,14 @@ void BlastClose(bool advance) {
     }
     g_bw.peds.clear();
     if (advance) AimNext();
+    // v0.14 wechsel: the other pair of limbs for the next blast (0x05 = left arm + left leg, 0x0A = right arm + right leg).
+    // Like the aimed bone it moves only after a blast that was evaluated on its own.
+    if (advance && g_caveAlt && g_cave) {
+        SetCaveLimbs(g_caveNow == 0x05 ? 0x0A : 0x05);
+        if (g_blastLab)
+            Log("explosion-hoehle: naechste maske 0x%02X (hoehle_durchlauf=%llu hoehle_explosion=%llu)", g_caveNow,
+                static_cast<unsigned long long>(CaveCount(kCavePass)), static_cast<unsigned long long>(CaveCount(kCaveBoom)));
+    }
 }
 
 using V3 = decltype(N::GET_ENTITY_COORDS(Ref{}, false));
@@ -1605,6 +1928,9 @@ void BlastOpen(const Ref& me, const V3& mp, std::uint32_t now) {
     g_bw.deadline = now + kBlastWaitMs;
     g_bw.pollMs = now;
     g_bw.bone = g_blastBone ? static_cast<std::uint32_t>(*g_blastBone) : kSkelRoot;
+    g_bw.caveLimbs = g_caveNow;
+    g_bw.cavePass = CaveCount(kCavePass);
+    g_bw.caveBoom = CaveCount(kCaveBoom);
     g_bw.target = Ref{};
     g_bw.peds.clear();
     int n = shvi::world_get_all(SHVI_ENTITY_PED, g_buf.data(), static_cast<int>(g_buf.size()));
@@ -1689,7 +2015,7 @@ void MeasureLoop() {
         if (Valid(me)) {
             if (g_carLab && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now);
             if (g_blastTrack) BlastTick(me, now);  // before TrackDeaths: its probes then hold values of an earlier frame
-            if (now - lastTick >= kTickMs) lastTick = now, TrackDeaths(me, now);
+            if (now - lastTick >= kTickMs) lastTick = now, SetCavePlayer(me), TrackDeaths(me, now);
             if (N::IS_PED_SHOOTING(me)) OnShot(me, now);  // only true in the frame of the shot
             if (g_limbLab) {
                 const bool scan = now - lastLab >= 100;
@@ -1713,11 +2039,13 @@ void ScriptMain(void*) {
     }
     Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f, explosion_reichweite=%.1f, "
         "explosion_chance=%.1f, fahrzeug_x3=%d, fahrzeug_wurf=%s, fahrzeug_immer=%d, fahrzeug_aufprall=%d, fahrzeug_ganzes_glied=%s, "
-        "messung_fahrzeug=%d, explosion_glieder=%d, explosion_gezielt=%d, messung_explosion=%d)",
+        "messung_fahrzeug=%d, explosion_glieder=%d, explosion_gezielt=%d, messung_explosion=%d, explosion_mehrere_glieder=%d, "
+        "explosion_glied_teile=%s, explosion_ansatz=%d)",
         g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor, g_set.bulletFactor, g_set.boomRange, g_set.boomChance,
         g_set.carX3 ? 1 : 0, g_set.carFull ? "voll" : "3", g_set.carAlways ? 1 : 0, g_set.carImpact ? 1 : 0,
         g_set.carWhole == 2 ? "immer" : g_set.carWhole == 1 ? "halb" : "0", g_set.carLab ? 1 : 0, g_set.blastLimbs ? 1 : 0,
-        g_set.blastAimed ? 1 : 0, g_set.blastLab ? 1 : 0);
+        g_set.blastAimed ? 1 : 0, g_set.blastLab ? 1 : 0, g_set.caveLimbs, g_set.caveAllPieces ? "alle" : "ansatz",
+        g_set.blastAttach ? 1 : 0);
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
     if (!FindGameModule(build, &g_mod)) {
         Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
@@ -1736,22 +2064,30 @@ void ScriptMain(void*) {
     if (g_set.carWhole) ApplyCarWhole();
     else Log("fahrzeug-ganzes-glied: aus (ini) - 20 %% ganzes glied, sonst das getroffene stueck, wie im original");
     if (g_set.blastLimbs) ApplyBlastLimbs();
+    if (g_set.blastAttach) ApplyBlastAttach();
+    else Log("explosion-ansatz: aus (ini) - explosions-waffen ohne kennzeichen verlieren die stuecke 5/8/11/14, wie im original");
+    if (g_set.caveLimbs) ApplyCave();
+    else Log("explosion-mehrere-glieder: aus (ini explosion_mehrere_glieder=0) - eine explosion trennt hoechstens ein stueck, wie im original");
+    const bool needBlasts = g_aimOn || (g_caveAlt && g_cave);  // both move on after a blast that was seen
     if (!g_set.log) {
         // v0.13: the aimed bone needs to see blasts, also without the measurement: then 3 natives per frame, no log lines
-        if (g_aimOn) ResolveBlastTracker();
+        if (needBlasts) ResolveBlastTracker();
         bool natives = false;
         for (;;) {
             const std::uint32_t now = NowMs();
             if (tables) KeepGoreFactors(now);
             RotateBlastLimb(now);
-            if (g_aimOn && !natives)
+            if ((needBlasts || g_cave) && !natives)
                 natives = shvi::native_exists("PLAYER_PED_ID") && shvi::native_exists("GET_ENTITY_COORDS") &&
                           shvi::native_exists("IS_EXPLOSION_IN_SPHERE") && shvi::native_exists("IS_ENTITY_DEAD");
             if (natives) {
                 const Ref me = N::PLAYER_PED_ID();
-                if (Valid(me)) BlastTick(me, now);
+                if (Valid(me)) {
+                    SetCavePlayer(me);  // v0.14: the cave never adds pieces to the player
+                    if (needBlasts) BlastTick(me, now);
+                }
             }
-            shvi::wait(natives ? 0 : g_blastBone ? 100 : 1000);
+            shvi::wait(natives && needBlasts ? 0 : g_blastBone ? 100 : 1000);
         }
     }
     g_limbLab = g_set.limbLab;
@@ -1759,7 +2095,7 @@ void ScriptMain(void*) {
     g_carLab = g_set.carLab;
     if (g_carLab) ResolveCarLab();
     g_blastLab = g_set.blastLab;
-    if (g_blastLab || g_aimOn) ResolveBlastTracker();
+    if (g_blastLab || needBlasts) ResolveBlastTracker();
     MeasureLoop();
 }
 
@@ -1776,6 +2112,8 @@ extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
     RestoreCorpseWindow();  // the game gets its original 10 s back
     RestoreGoreFactors();   // and its original gore tables
     RestoreBlastLimbs();    // and skel_root for blasts
+    RestoreCave();          // and the three instructions at the limb block (cave freed afterwards)
+    RestoreBlastAttach();   // and the piece cut for blast-class weapons
     RestoreCarRoll();       // and its vehicle roll
     RestoreCarAlways();     // and the "already down" condition of the vehicle chance
     RestoreCarImpact();     // and the "already down" condition of the collision's own tear

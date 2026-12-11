@@ -1,11 +1,10 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.13.0 – wie 0.12.0, dazu nur Messung plus Vorschlag A (kein neuer Byte-Patch im Spielcode):
-  `messung_explosion` (Zeile je Explosion und NPC), `explosion_gezielt` (Explosions-Knochen reihum statt Zufall per Uhr),
-  erweiterte Aufprall-Messung (Teil-Nummern, Klasse, Verwalter-Eintrag, Entfernung). Gebaut 11.12.2026 16:07,
-  **noch nicht installiert, noch nicht getestet**. Rückfall: v0.12.0 in `releases\` (installiert seit 15:19).
-- **Installierte ini (Stand 11.12. 16:00):** `fahrzeug_ganzes_glied=0` (Original 20 %), sonst wie v0.12.
+- **Version:** 0.14.0 – wie 0.13.0, dazu die Code-Höhle für Explosionen (`explosion_mehrere_glieder`, Kevins „Weg 2“) und
+  `explosion_ansatz` (Explosionen dürfen die Stücke am Rumpf abtrennen); `explosion_gezielt` Standard 0. Gebaut 11.12.2026,
+  **noch nicht installiert, noch nicht getestet**. Rückfall: v0.13.0 in `releases\` (installiert seit 16:11).
+- **Installierte ini (Stand 11.12. 16:11):** `explosion_gezielt=1`, `messung_explosion=1`, `fahrzeug_ganzes_glied=0` (gelesen 11.12. nach dem v0.13-Lauf).
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
@@ -13,7 +12,73 @@ Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-B
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
 zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
 
-## Nächster Test (v0.13.0) – messen: Explosion je Teil, Aufprall „gebucht oder ab?“
+## Nächster Test (v0.14.0) – Code-Höhle: mehrere Glieder je Explosion
+
+- Soll (Kevin 11.12.): 2–3 Granaten neben/auf einer Leiche trennen alle vier Glieder ab.
+- Ist (v0.13.0, 16:15–16:22): 13 Granaten auf eine Leiche, 6 ohne Wirkung; die Stücke hingen am echten Treffer-Teil,
+  nicht an unserem Knochen.
+- Gelesen (recherche-explosion.md, 12. Lesung): (1) der Glied-Block 0x1426D8B14 wird bei jedem gewonnenen Wurf erreicht,
+  auch wenn das Treffer-Teil Rumpf war; (2) Stücke 3/6/9/12 sind Hand/Fuß, 5/8/11/14 das Stück am Rumpf – Vorschlag C
+  wie geschrieben hätte nur Hände und Füße abgetrennt; (3) das Spiel streicht 5/8/11/14 für Explosions-Waffen ohne
+  Kennzeichen wieder aus der Maske – deshalb kamen Oberschenkel/Oberarm (v0.9, v0.13) nie an [Vermutung, gestützt].
+- v0.14.0: Höhle an 0x1426D8B14 (nur Schadensart 7) verodert die Stücke der gewählten Glieder direkt in die Maske
+  (`explosion_mehrere_glieder=wechsel`: links, dann rechts → 2 Granaten); `explosion_ansatz=1` nimmt die Streichung weg.
+
+| Nr | Schritt (Kevin spielt normal) | Erwartete Log-Zeile / Beobachtung | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 1 | Spiel geladen | `better-gore: geladen v0.14.0` | | | |
+| 2 | Spiel geladen | `better-gore: explosion-ansatz: an, …+0x26D8BC9 maske FFFFB6DF -> FFFFFFFF, gelesen FFFFFFFF` | | | |
+| 3 | Spiel geladen | `better-gore: explosion-mehrere-glieder: an (wechsel), …+0x26D8B14 hoehle bei …, teile alle, stueck-maske jetzt 0xE38 (glieder 0x05), …, gelesen E9 … 90 90 90 90` | | | |
+| 4 | Spiel geladen | `better-gore: waffe … art=7 … glied_ansatz=0` bei der Granate (Variante C24E18BF) – beweist die Streichung; `=1` → `explosion_ansatz` war für die Granate nicht nötig | | | |
+| 5 | Eine Leiche, **2 Granaten einzeln** (ca. 3 s Abstand) 1–2 m daneben | je Granate `explosion nr=…`, `explosion-teile … neu=0x… maske_hoehle=0x05` bzw. `0x0A`, `hoehle_explosion=+1`, danach `explosion-hoehle: naechste maske …`; **nach 2 Granaten alle vier Glieder ab** | | | |
+| 6 | Zweite Leiche, 2 Granaten **direkt auf** den Körper | wie 5 (der Block läuft auch, wenn das Treffer-Teil Rumpf ist) | | | |
+| 7 | Lebender NPC, 1 Granate daneben | `explosion-teile … tot=0 … neu=0x…`; Preis: auch ein NPC, der überlebt, verliert die Glieder der Maske | | | |
+| 8 | Gegenprobe Kugeln: Pistole/Schrotflinte auf Leiche | `hoehle_durchlauf` steigt, `hoehle_explosion` **nicht**; kein zusätzliches Glied | | | |
+| 9 | Nach einer Minute | `bilanz: … hoehle_durchlauf=N hoehle_explosion=M` | | | |
+
+Auswertung je `explosion-teile`-Zeile (per Skript zählen):
+
+| Zeile | Bedeutung | Folge |
+|---|---|---|
+| `hoehle_explosion=+1` (oder mehr) und `neu` enthält die Stücke der Maske (0x05 → 0xE38, 0x0A → 0x71C0) | Höhle lief als Explosion, Spiel hat die Stücke angenommen | Ja |
+| `hoehle_explosion=+1`, `neu` ohne 5/8/11/14 (z. B. 0x618 statt 0xE38) | Ansatz-Stück wurde doch gestrichen oder abgelehnt | Zeile 2/4 prüfen; Kevin: Glied ab Ellbogen/Knie? |
+| `hoehle_durchlauf=+1`, `hoehle_explosion=+0`, zaehler4 gestiegen | Höhle lief, Schadensart war nicht 7 | Waffe prüfen (`waffe … art=`) |
+| `hoehle_durchlauf=+0`, zaehler4 gestiegen | Block nicht erreicht: Wurf verloren (Zähler unter der Schwelle) oder 0x144E72540 wahr | 12. Lesung a): dort weiterlesen, nicht raten |
+| `neu=0x0`, `hoehle_explosion=+1`, Glieder laut `teile_vorher` noch dran | 0x1433A8E00 hat alles abgelehnt (Sperrbits, Ped-Tags, Gore-Schalter) | 0x1433A9730 für diesen Ped lesen |
+| Startzeile 3 mit `FEHLER` | nichts geändert | Text der Zeile nennt den Grund |
+
+Hinweis: die +-Werte gelten für das Fenster der Explosion (alle NPCs zusammen, auch Kugeln in derselben Sekunde).
+
+### Preis und Rückweg (v0.14.0)
+- **Höhle** (`explosion_mehrere_glieder`): 9 Byte Spielcode werden durch einen Sprung ersetzt (bisher nur Werte). Beim
+  Schreiben werden alle anderen Threads kurz angehalten. Gilt für **jedes** Explosions-Ereignis (Schadensart 7) an jedem
+  NPC, auch an lebenden und an weit entfernten Rändern der Explosion, sobald der Gore-Wurf gewonnen ist. Keine
+  Unwind-Daten für die Höhle (Absturzbericht dort unlesbar). `wechsel` braucht die Explosions-Erkennung des Mods
+  (40 m um den Spieler); weiter weg bleibt die Maske stehen. Die Spielfigur ist ausgenommen (Zeiger-Vergleich in der
+  Höhle; belegt: 0x1426D8AF2 liest die Ped-Id aus `[r13+0x9C]`, das ist das Objekt, das `shvi::entity_ptr` liefert;
+  im Spiel noch nicht gesehen – greift der Vergleich nicht, fehlt nur die Ausnahme). Rückweg: `explosion_mehrere_glieder=0`.
+- **`explosion_glied_teile=alle`**: das Glied zerfällt in drei Stücke (Hand, Unterarm, Oberarm). `ansatz` = ein Stück,
+  wirkt aber nur, wenn `explosion_ansatz` greift.
+- **`explosion_ansatz=1`** (nicht Teil von Kevins Auftrag, laut 12. Lesung nötig): alle Waffen der Explosions-Klasse
+  (Schadensart 7 oder Gore-Tabelle mit `alle_teile`) dürfen die Stücke am Rumpf abtrennen – auch ohne Höhle über das eine
+  Treffer-Teil. 4 Byte. Rückweg: `explosion_ansatz=0`.
+- **`explosion_gezielt` Standard jetzt 0**: neben der Höhle ohne Nutzen (die Glieder wählt die Höhle; reihum nahm nur die
+  Unterarm/Unterschenkel-Treffer weg, was Kevin in v0.9 abgelehnt hatte). Eine vorhandene ini mit `explosion_gezielt=1`
+  gilt weiter – beim Installieren auf 0 stellen oder so lassen (schadet nicht).
+- Risiko wie bisher: Prüfsummen des Spiels nicht untersucht.
+
+## Test v0.13.0 – messen: Explosion je Teil, Aufprall „gebucht oder ab?“ (erledigt)
+
+Ergebnis 11.12. 16:15–16:22 (Auswertung des Leiters, Log seitdem überschrieben):
+
+| Prüfpunkt | Erwartete Log-Zeile | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|
+| Granaten bis nur der Rumpf bleibt (Erwartung ≈ 4–6) | `explosion-teile …` | 13 Granaten auf eine Leiche, 6 davon `keins`; Stück-Bits 3,4,5 / 6,7,8 / 9,A,B / C,D,E, am Ende fehlte nur 0xB; erste Granate auf frischem Ped: 0x38 und 0x7200 | Stücke gehen ab, aber nicht die von unserem Knochen | Nein (Soll 2–3) |
+| Rammen mit `fahrzeug_ganzes_glied` 0 / halb / immer | `aufprall-ergebnis … klasse=abschnitt` | nie `abschnitt`, nur `klasse=glied` | Bruch, kein Glied ab | Nein – Aufprall **angehalten** (2 wirkungslose Fixes) |
+
+Der Plan darunter bleibt als Beleg.
+
+### Alter Testplan v0.13.0
 
 Zwei offene Fragen, beide werden in **einem** Lauf gemessen. v0.13.0 ändert am Spielcode nichts Neues.
 
@@ -224,6 +289,10 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
   (H+0x48) ab; ob der Kopf dabei „platzt“ oder nur Glieder abgehen, ist nicht gelesen. Kein Teil dieser Version.
 
 ## Ergebnisse
+- v0.13.0 (11.12. 16:15–16:22): Granaten: 13 Stück auf eine Leiche, 6 ohne Wirkung, Stücke am echten Treffer-Teil statt
+  an unserem Knochen → Nein. 12. Lesung: 3/6/9/12 = Hand/Fuß; Ansatz-Stücke 5/8/11/14 streicht das Spiel für
+  Explosions-Waffen ohne Kennzeichen → v0.14.0 (Höhle + `explosion_ansatz`). Rammen über `fahrzeug_ganzes_glied`
+  0/halb/immer: nie `abschnitt`, nur `glied` = Bruch → Aufprall angehalten.
 - v0.12.0 (11.12. 15:27, `halb`): Bits 17/19/21 gebucht (`teile=0x2A0000`, `0x80000`), Kevin: bei 2 von 3 NPCs alle
   Glieder dran → Nein. 11. Lesung Aufprall: Bit = „verbucht“, nicht „ab“; [Vermutung] Teile 0xF..0x16 = „gebrochen“.
   16:00: installierte ini auf `fahrzeug_ganzes_glied=0`.
@@ -276,11 +345,11 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.13.0 installieren bei beendetem Spiel (`installieren.ps1 -Mod … -Version 0.13.0`), ini-Zeilen `explosion_gezielt=1` und `messung_explosion=1` ergänzen, `fahrzeug_ganzes_glied=0` lassen, Logbuch-Zeile | Leiter | 1 |
-| Test v0.13.0 oben, Schritte 1–8 in einem Lauf | Kevin | 2 |
-| shvi.log per Skript auswerten (`werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`; `explosion-teile` und `aufprall-ergebnis` nach den Tabellen oben zählen), Tabelle füllen | Claude | 3 |
-| Explosion: A reicht (≈ 4) oder B+/C für 2–3 Granaten (neuer Patch, Abwägung) | Kevin | 4 |
-| Aufprall: je nach Zeile – Patch aus recherche-aufprall-anzeige.md Punkt 4 vorlegen oder hinter dem Verwalter weiterlesen | Claude, Kevin entscheidet | 5 |
-| `fahrzeug_immer`/`fahrzeug_wurf`/`fahrzeug_ganzes_glied` behalten oder entfernen | Kevin | 6 |
+| v0.14.0 installieren bei beendetem Spiel (`installieren.ps1 -Mod … -Version 0.14.0`), ini-Zeilen `explosion_mehrere_glieder=wechsel`, `explosion_glied_teile=alle`, `explosion_ansatz=1` ergänzen, `explosion_gezielt=0` setzen, Logbuch-Zeile | Leiter | 1 |
+| Startzeilen prüfen (Testplan Nr 1–4), **bevor** Kevin spielt: `FEHLER` → nicht testen | Leiter | 2 |
+| Test v0.14.0 oben, Schritte 5–9 in einem Lauf | Kevin | 3 |
+| shvi.log per Skript auswerten (`werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`; `explosion-teile` nach der Tabelle oben zählen), Tabelle füllen | Claude | 4 |
+| `wechsel` (2 Granaten) / `15` (1 Granate) / `alle` oder `ansatz`: nach dem Test festlegen | Kevin | 5 |
+| Aufprall: angehalten (v0.13: nur `glied` = Bruch). Weiter nur auf Kevins Wunsch: Patch aus recherche-aufprall-anzeige.md Punkt 4 | Kevin entscheidet | 6 |
 
-Erledigt (alt): v0.12.0 installiert 15:19, getestet 15:27/15:30 (siehe Ergebnisse).
+Erledigt (alt): v0.13.0 installiert 16:11, getestet 16:15–16:22 (siehe Ergebnisse).

@@ -170,3 +170,157 @@ Auswertung per Skript (zählen):
 - `keins`, `zaehler4` gestiegen, `glied_vorher_dran=ja` → der Knochen-Tausch hat nicht gegriffen (echter Treffer-Teil,
   Kandidat für Patch E) oder ein Ped-Tag / der Wurf hat abgelehnt.
 - Summe je Leiche: Anzahl Explosionen bis `teile` alle vier Ansätze enthält.
+
+---
+
+# 12. Lesung / Vorprüfung v0.14 (11.12.2026)
+
+Quelle und Werkzeug wie in der 11. Lesung (capstone + pefile gegen `D:\fdg\game_scarlett_master.exe`, Build 1794606036,
+Wegwerf-Skripte im Scratchpad, gelöscht). Nur gelesen. Anlass: Kevin hat „Weg 2“ gewählt (Code-Höhle nur für
+Explosionen, Vorschlag C) mit der Bedingung, dass es am Ende funktioniert – also vor dem Bauen prüfen.
+
+Messung v0.13 (16:15–16:22, laut Auftrag; das Log ist seitdem überschrieben): 13 Granaten auf eine Leiche, 6 ohne
+Wirkung; abgetrennte Stücke hingen am echten Treffer-Teil, nicht an unserem Knochen. Im noch vorhandenen Log 16:32:
+Explosion 1 (lebend, Knochen l_thigh) `neu=0x38`, Verwalter 3 Knochen / Maske 0x38; Explosion 2 (derselbe Ped, tot,
+r_thigh) `keins`, zaehler4 800 → 1600; Explosion 3 (andere Leiche, l_upperarm) `neu=0x3000`, Verwalter 4 Knochen.
+
+## Kurzfassung
+
+| Frage | Ergebnis |
+|---|---|
+| a) Wird 0x1426D8B14 auch in den „keins“-Fällen erreicht? | **Ja (belegt)**, wenn der Wurf gewonnen ist und 0x144E72540(Ped) falsch ist – unabhängig davon, ob das Treffer-Teil ein Stück ergab. Rest siehe a). |
+| b) Was tun die Stücke 3/6/9/12? | Sie laufen durch dieselbe Annahme wie jedes Stück (belegt). **Aber: 3/6/9/12 sind Hand/Fuß, nicht der Ansatz** (belegt, Korrektur zur 6./11. Lesung). Vorschlag C wie geschrieben (`or sil`) würde nur Hände und Füße abtrennen. |
+| c) „Explosion“ erkennen | Aufruffolge des Spiels 0x141700F81–0x141700F92 mit r14 (belegt gültig an der Stelle). Kein flüchtiges Register lebt dort, kein Stack-Umbau nötig. Kein billigeres belegtes Kennzeichen gefunden. |
+| d) Sprungziele / RIP-relativ | Nur 0x1426D8B02 springt auf 0x1426D8B14; kein Sprung in 0x1426D8B15–0x1426D8B1C (ganze .text nach rel32 durchsucht, Funktion nach rel8). Die 9 Byte haben keinen RIP-relativen Teil. |
+| Zusatzfund | Hinter dem Block **streicht das Spiel die Ansatz-Stücke 5/8/11/14** für Explosions-Waffen ohne Kennzeichen (`and 0xFFFFB6DF`, 0x1426D8BC6). Passt zu v0.9 und v0.13 (Oberschenkel/Oberarm-Knochen: nichts ging ab). |
+| Folge für v0.14 | Höhle bleibt an 0x1426D8B14, verodert aber eine 64-Bit-Maske direkt in R+0x60 (alle drei Stücke je Glied) statt `or sil`; dazu ein 4-Byte-Wert `0xFFFFB6DF → 0xFFFFFFFF` (`explosion_ansatz`). |
+
+## a) Kontrollfluss von der Zähler-Erhöhung bis 0x1426D8B14 (belegt)
+
+Gore-Entscheidung 0x1426D7BA0; r14 = 1. Argument (Waffe: +0x78 Variante, +0x7C Waffe; auch in `[rsp+0x48]`), r15 = H,
+r13 = Ped, R = rsp+0xE0 (Maske R+0x60 = `[rsp+0x140]`).
+
+| Adresse | Bedingung | Zweig |
+|---|---|---|
+| 0x1426D86E0 | `cmp byte [rsp+0x50],0` | 0 → 0x1426D873F → 0x1426D8BE2 (kein Zähler, kein Wurf, Block nie erreicht) |
+| 0x1426D8702–0x1426D8718 | Zähler-Index −1 oder Komponente fehlt | Zähler übersprungen, weiter bei 0x1426D87DC |
+| 0x1426D875A/0x1426D8761 | – | **Zähler += Zuwachs** (C+0x118+4·Index) |
+| 0x1426D87CE–0x1426D87D8 | `Zähler ≥ Schwelle` | H+0xC Bit 0 = 1. Schwelle = Laufzeitwert (0x1477B1670/0x1477B1678, aus 0x14501ACA0), nicht in der exe; [Vermutung] 100 wie in Lesung 2/4 |
+| 0x1426D893E–0x1426D894E | 0x14150B400(Waffe) wahr | H+0xC Bit 0 = 1 |
+| 0x1426D8952 | H+0xC Bit 0 | 1 → p = 1,0; 0 → p = 0x141ACEE60(…) |
+| 0x1426D8998 | `[rsp+0x14E]` (R+0x6E) ≠ 0 | Wurf entfällt, weiter 0x1426D89D2 |
+| 0x1426D89AD/0x1426D89B1 | p ≤ 0 | → 0x1426D8B89 (**Block übersprungen**) |
+| 0x1426D89B7–0x1426D89CC | p < Wurf (0…1) | → 0x1426D8B89 (**Block übersprungen**); mit p = 1,0 nie |
+| 0x1426D8A9B–0x1426D8AA9 | Teil hat Kopf-Tag | Kopf-Weg 0x1426E0180, danach trotzdem 0x1426D8AF2 |
+| 0x1426D8ABC | 0x1433A8D00(R, Teil, 0, 0) | Stück 0x40 (Rumpf) → **nichts gesetzt, es geht trotzdem weiter** bei 0x1426D8AC1 |
+| 0x1426D8AFB–0x1426D8B02 | 0x144E72540(Ped) | falsch → **0x1426D8B14**; wahr → 0x1426D8B04 (sil = 1, Block übersprungen) |
+| 0x1426D8B14–0x1426D8B85 | – | Glied-Bits H+0xA → 0x141B77B50(R, 3/6/9/12) |
+| 0x1426D8B9B–0x1426D8BDD | Waffenklasse | Masken-Kürzung, siehe „Zusatzfund“ |
+| 0x1426D8CD4/0x1426D8CE0 | 0x1433A8E00 liefert 0 (auch bei leerer Maske: 0x1433A8E91 `cmp [R+0x60],0`) | → 0x1426D954C „verpufft“ – liegt **hinter** dem Block |
+
+Folge: In den „keins“-Fällen der Messung (Ereignis kam an, Zähler 4 stieg, Zähler ≥ 800) ist H+0xC Bit 0 gesetzt, p = 1,0,
+der Wurf gewonnen, und der Block wird erreicht – auch wenn das eine Teil Rumpf war (0x40) oder später abgelehnt wird.
+Offen bleibt nur 0x144E72540(Ped): `(Id & 0x3E0000) == 0x60000`, Komponenten-Zeile +5 vorhanden **und**
+`[[0x14ABBEEE8-Zeiger]+0x50] ≠ 0`. Bedeutung nicht gefunden [Vermutung: Sonderfall, nicht der normale NPC]. Der Zähler
+`hoehle_durchlauf` beweist im Spiel, ob der Block läuft.
+
+## b) Was die zusätzlichen Stücke tun – und welche Stücke das sind
+
+**Gleicher Weg (belegt):** 0x141B77B50(R, n) ist nur `or [R+0x60], 1 << n` (5 Befehle). 0x1433A8E00 prüft danach jedes
+gesetzte Bit einzeln (Schleife über 24 Nummern, Liste 0x1463FA6C0 = 0…0x17): Sperrbits, dann 0x1433A9730 (R+0x6D = 1),
+ein abgelehntes Bit stört die anderen nicht. Am Ende D+0x180 |= angenommene Bits (einziger `or`-Schreiber von D+0x180:
+0x145CEEFFF), dann Einreihen der ganzen R (0x14588C5E0, D+0xCC8); der Abarbeiter 0x14582EA00 → 0x141ADBD10 ruft je
+Masken-Bit 0x1433A9B50, das je Knochen der Teil-Daten 0x1433AA720(Verwalter, Ped, Knochen, **Stück**) aufruft.
+→ Verwalter-Maske = Menge der Stücke, für die 0x1433A9B50 lief. `verwalter_maske=0x38` heißt also: Stücke 3, 4 und 5
+wurden **einzeln** angewendet. Eine Stelle, die aus einem Stück die Kind-Stücke macht, gibt es in diesem Weg nicht
+(0x142D92C70 schaltet Kind-**Knochen** im Ragdoll, keine Masken-Bits).
+
+**Welche Stücke (belegt, Korrektur):** Nachbearbeitung 0x1426D8D5F–0x1426D9739 liest die angewendete Maske:
+
+| Test | nur dieses Bit | sonst | Knochen |
+|---|---|---|---|
+| `0x8018`, dann `0x8010` | Bit 3 | Bit 4 / 0xF | A49BBD43 SKEL_L_HAND / 052EA8FA skel_l_forearm |
+| `0x200C0`, dann `0x20080` | Bit 6 | Bit 7 / 0x11 | B35ABA83 SKEL_R_HAND / B409B89D skel_r_forearm |
+| `0x80600`, dann `0x80400` | Bit 9 | Bit 10 / 0x13 | 3EC3BB37 skel_l_foot (joaat nachgerechnet) / AF6F89C0 skel_l_calf |
+| `0x203000` | Bit 12 | Bit 13 / 0x15 | rechtes Bein (gleicher Aufbau) |
+| `0x4920` (Bits 5/8/11/14) | – | – | kein Knochen, direkt 0x1426D975C |
+
+→ **3/6/9/12 = Hand/Fuß (Ende), 4/7/10/13 = Unterarm/Unterschenkel, 5/8/11/14 = Stück am Rumpf.** Links: 3–5 Arm,
+9–11 Bein; rechts: 6–8, 12–14. Die 6. Lesung hatte „3/6/9/12 = rumpfnah“ nur aus der Reihenfolge geschlossen. Dazu passt
+die Waffenklassen-Maske `0xFFFF924F` (normale Waffen dürfen nur 3/6/9/12) und Kevins „Hand ab“ (v0.2 Schuss auf Leiche;
+v0.5.2 zwei Granaten: nur eine Hand). Damit auch: H+0xA-Bits fügen Hand/Fuß hinzu, nicht das ganze Glied – `or sil` allein reicht für Kevins Soll nicht.
+
+**Passt die Messung?** `0x38` = Hand + Unterarm + Oberarm eines Arms, `0x7200` = ein Fuß + ein ganzes Bein, `0x3000` =
+Fuß + Unterschenkel. Mit „ein Stück je Ereignis“ aus der Gore-Entscheidung ist das nicht erklärbar. Gefunden wurde ein
+dritter Weg, der genau solche Mengen erzeugt (belegt, dass es ihn gibt; [Vermutung], dass er hier lief):
+0x1455B7C10 würfelt für **jedes** der 13 Stücke (Kopf 1, 3…14) einzeln mit 30 % (0,3 @0x14615AE90) und ruft 0x1433A8E00 –
+einmal je Ped (Zustand Komp+0x28C 0 → 1 → 2), angefordert in der Ragdoll-Kollisionsfunktion 0x142D7E370
+(0x142D8127D → 0x142D81DF0), abgearbeitet von 0x140793EE0. Das würde erklären: erste Explosion an einem frischen Ped
+mehrere Stücke, die zweite `keins`. Dieser Weg hat keine Waffenklassen-Kürzung.
+
+## Zusatzfund: Kürzung der Maske nach Waffenklasse (belegt)
+
+| Adresse | Abfrage | Maske |
+|---|---|---|
+| 0x1426D8B9B | 0x1426E0370(Waffe, Ped) wahr | `and 0xFFFF8007` – kein Glied-Stück |
+| 0x1426D8BAE | 0x1426E03D0 = !0x141700F30 wahr (keine Explosions-Klasse) | `and 0xFFFF924F` – nur 3/6/9/12 |
+| 0x1426D8BC1 | 0x1426E03E0 falsch | `and 0xFFFFB6DF` – **ohne 5/8/11/14** |
+| | 0x1426E03E0 wahr | keine Kürzung |
+
+0x141700F30 ist wahr bei Schadensart 7, bei einer Gore-Tabelle mit `alle_teile` (GD+0xC) oder einem Ped-Sonderfeld
+(C+0x110). 0x1426E03E0 = `test byte [[[W+0x30]+0x10]+0x16E], 0x40` (W = Waffen-Variante, 0x140F177D0 → 0x1452F7100).
+Der Wert ist Laufzeit-Datum; v0.14 schreibt ihn je Variante ins Tabellen-Log (`glied_ansatz=0|1`).
+[Vermutung, gestützt]: die Granate hat das Kennzeichen nicht – v0.9.0 (nur Oberschenkel/Oberarm: „kein Unterschied“) und
+v0.13 (reihum Oberschenkel/Oberarm: unsere Knochen kamen nie an, 6 von 13 ohne Wirkung) passen genau dazu: Stück
+11/14/5/8 wird gesetzt und gleich wieder gestrichen, Maske leer, 0x1433A8E00 liefert 0.
+
+## c) Explosion erkennen, Register, Stack (belegt)
+
+- r14 ist an 0x1426D8B14 gültig: gesetzt am Anfang, nur um die Schleife 0x1426D88DA herum umgeladen und bei
+  0x1426D8910/0x1426D8931 aus `[rsp+0x48]` zurückgeholt; das Spiel benutzt `[r14+0x78]`/`[r14+0x7C]` direkt danach
+  (0x1426D8B90).
+- Aufruffolge des Spiels (0x141700F81): `mov ecx,[rsi+0x78]; mov edx,[rsi+0x7C]; xor r8d,r8d; xor r9d,r9d;
+  call 0x1452F70D0; cmp eax,7`. 0x1452F70D0 → 0x1452F7100 (Variante suchen) → `[[W+0x10]+0x1C]` – dasselbe Feld, das der
+  Mod seit v0.5.2 als „art“ liest. Die ganze 0x141700F30 wäre zu weit (wahr auch für `alle_teile`-Tabellen).
+- Zerstört werden rax, rcx, rdx, r8–r11, xmm0–5, Flags. Nichts davon lebt an der Stelle: einziger Zugang ist das `je`
+  direkt hinter `call 0x144E72540; test al,al`; dahinter werden rcx/rdx vor jedem Gebrauch neu geladen
+  (0x1426D8B23/0x1426D8B2B, 0x1426D8B90ff.), die Flags setzt `test sil,1` neu. rsi/rdi/r12/rbp/r13–r15 sichert die
+  aufgerufene Funktion selbst.
+- Stack: rsp ist der Rumpf-rsp der Funktion, mit dem das Spiel bei 0x1426D8B30 selbst aufruft (16er-Ausrichtung,
+  Schattenbereich frei). Die Höhle braucht kein `sub rsp` und keine Sicherung.
+- Billigeres Kennzeichen ohne Aufruf: nicht gefunden. Ein Feld „Explosion“ in H oder im Info-Satz ist nicht belegt.
+- Restrisiko: Die Höhle hat keine Unwind-Daten. Löst 0x1452F70D0 eine Ausnahme aus (nur Tabellen-Zugriffe, nicht
+  erwartet), kann Windows den Stack nicht abwickeln.
+
+## d) Sprungziele und verschobene Bytes (belegt)
+
+- `89 F7 | 41 8A 77 0A | 49 89 EC`: drei Befehle, nur Register und disp8, nichts RIP-relativ.
+- Auf 0x1426D8B14 zielt nur 0x1426D8B02 (`je`). In 0x1426D8B15–0x1426D8B1C zielt nichts: alle `E8`/`E9`/`0F 8x` rel32 der
+  ausführbaren Abschnitte und alle Sprünge der Funktion 0x1426D7BA0–0x1426D9E00 geprüft (0 Treffer).
+- Signaturen, je genau 1 Treffer: Höhlen-Stelle (48 Byte ab 0x1426D8B00), Kürzung (ab 0x1426D8BB3), Aufruffolge
+  (0x141700F81); der Kopf von 0x1452F70D0 wird zusätzlich verglichen.
+
+## Was v0.14 daraus baut
+
+| | Stelle | Original | Neu | Schalter |
+|---|---|---|---|---|
+| Höhle | 0x1426D8B14, 9 Byte | `89 F7 41 8A 77 0A 49 89 EC` | `E9 rel32` + 4× `90`; Höhle: die 3 Befehle, Zähler, Aufruffolge, bei Art 7 `or [rsp+0x140], Maske`, `jmp 0x1426D8B1D` | `explosion_mehrere_glieder` |
+| Kürzung | 0x1426D8BC9, imm32 | `DF B6 FF FF` | `FF FF FF FF` | `explosion_ansatz` |
+
+Spielfigur ausgenommen: vor der Abfrage `cmp r13,[Höhle+0x98]` / `je` zum Rücksprung. r13 = Ped der Entscheidung
+(0x1426D8AF2 `mov ebx,[r13+0x9C]` = Ped-Id, dasselbe Objekt wie `shvi::entity_ptr`); das Plugin schreibt den Zeiger der
+Spielfigur jede Runde in die Höhle (0 bis zur ersten Runde = niemand ausgenommen). `cmp` ändert nur Flags, kein Register.
+
+`or [rsp+0x140], Maske` ist die eingebaute Form von 0x141B77B50. Maske je Glied: alle drei Stücke (0x38, 0x1C0, 0xE00,
+0x7000) – das ist der Zustand, den die Messung nach einem ganz abgetrennten Arm zeigt, und sie wirkt auch dann, wenn die
+Kürzung das Ansatz-Stück doch streicht (dann Unterarm + Hand bzw. Unterschenkel + Fuß).
+
+## Vermutung (nicht belegt)
+
+- [Vermutung] 0x144E72540 ist für normale NPCs/Leichen falsch (Bedeutung des Global-Felds +0x50 nicht gelesen).
+- [Vermutung] Die Schwelle für Zähler 4 liegt bei 100 (Laufzeitwert).
+- [Vermutung] Die Mehrfach-Stücke der Messung stammen aus 0x1455B7C10; wann 0x142D7E370 ihn anfordert (0x143627EF0,
+  0x140540A40), ist nicht gelesen.
+- [Vermutung] Die Granate hat das Kennzeichen `+0x16E & 0x40` nicht (Startzeile `glied_ansatz=` zeigt es).
+- Nicht gelesen: was die Nachbearbeitung ab 0x1426D8D5F mit vier Gliedern auf einmal an Effekten auslöst (sie ist für
+  beliebige Masken gebaut, das Spiel selbst setzt über H+0xA bis zu vier Glieder).

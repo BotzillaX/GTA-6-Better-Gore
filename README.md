@@ -57,6 +57,20 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 
 Auswerten per Skript: `D:\gta6-mods\werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`.
 
+## ini-Schalter (neu in v0.14.0)
+
+| Schalter | Standard | Wirkung | Rückweg |
+|---|---|---|---|
+| `explosion_mehrere_glieder` | `wechsel` | Code-Höhle bei 0x1426D8B14: jede Explosion (Schadensart 7), die den Gore-Wurf gewinnt, trennt zusätzlich die gewählten Glieder ab. `wechsel` = links (5), dann rechts (10); `15` = alle vier; sonst Bitmaske 1 linker Arm, 2 rechter Arm, 4 linkes Bein, 8 rechtes Bein. | `0` = Original, kein Sprung im Spielcode |
+| `explosion_glied_teile` | `alle` | `alle` = drei Stücke je Glied, `ansatz` = nur das Stück am Rumpf | – |
+| `explosion_ansatz` | 1 | Explosions-Waffen dürfen die Stücke am Rumpf (Oberarm/Oberschenkel) abtrennen; im Original streicht das Spiel sie (0x1426D8BC9, 4 Byte). | `0` = Original |
+| `explosion_gezielt` | 0 (war 1) | wie v0.13, neben der Höhle ohne Nutzen | – |
+
+Log-Zeilen dazu: `explosion-mehrere-glieder: an (wechsel|maske 0x..), …+0x26D8B14 hoehle bei …` /
+`explosion-ansatz: an, …+0x26D8BC9 maske FFFFB6DF -> FFFFFFFF` (`FEHLER …` = nichts geändert);
+`explosion-teile … maske_hoehle=0x.. hoehle_durchlauf=+n hoehle_explosion=+m`; `explosion-hoehle: naechste maske 0x..`;
+`bilanz: … hoehle_durchlauf=N hoehle_explosion=M`; `waffe … glied_ansatz=0|1`.
+
 ## ini-Schalter (neu in v0.13.0)
 
 | Schalter | Standard | Wirkung | Rückweg |

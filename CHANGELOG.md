@@ -7,6 +7,45 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.14.0] - 11.12.2026
+
+Kevins „Weg 2“ (11.12.2026): Code-Höhle nur für Explosionen. Vorprüfung im Maschinencode: recherche-explosion.md,
+Abschnitt „12. Lesung / Vorprüfung v0.14“.
+
+### Hinzugefügt
+
+- `explosion_mehrere_glieder=wechsel|0|1..15` (Standard `wechsel`) [eigene Loesung]: Code-Höhle am Glied-Block der
+  Gore-Entscheidung (0x1426D8B14, 9 Byte `89 F7 41 8A 77 0A 49 89 EC` → `jmp` + 4 NOP). Die Höhle führt die drei
+  Original-Befehle aus, fragt mit der Aufruffolge des Spiels (0x141700F81, `call 0x1452F70D0`) die Schadensart ab und
+  verodert nur bei Art 7 (Explosion) die Stücke der gewählten Glieder in die Teile-Maske (`or [rsp+0x140], Maske` – das
+  tut auch 0x141B77B50 des Spiels). Glieder-Bits: 1 linker Arm, 2 rechter Arm, 4 linkes Bein, 8 rechtes Bein;
+  `wechsel` = abwechselnd 5 und 10 je erkannter Explosion (zwei Granaten für alle vier), `15` = alle vier je Explosion.
+  Vorab-Prüfung: Signatur genau 1 Treffer, die 9 Bytes müssen das Original sein, die Aufruffolge genau 1 Treffer und der
+  Kopf der aufgerufenen Funktion bekannt; sonst `FEHLER`-Zeile und keine Änderung. Speicher für die Höhle innerhalb
+  ±2 GB (VirtualQuery/VirtualAlloc wie shvi `trampoline.cpp`); beim Schreiben sind alle anderen Threads angehalten
+  (Muster MinHook); beim Entladen erst Original zurück, dann Höhle frei.
+  Die Spielfigur ist ausgenommen: die Höhle vergleicht r13 (der Ped der Entscheidung) mit dem Zeiger, den das Plugin
+  jede Runde aus `shvi::entity_ptr` hineinschreibt, und ändert dann nichts.
+- `explosion_glied_teile=alle|ansatz` (Standard `alle`): je Glied alle drei Stücke (Hand/Unterarm/Oberarm bzw.
+  Fuß/Unterschenkel/Oberschenkel) oder nur das Stück am Rumpf.
+- `explosion_ansatz=1` (Standard an) [eigene Loesung]: Die Gore-Entscheidung streicht für Explosions-Waffen ohne
+  Kennzeichen die Stücke am Rumpf wieder aus der Maske (`and 0xFFFFB6DF`, 0x1426D8BC6). Der Mod setzt den 4-Byte-Wert
+  auf `0xFFFFFFFF` (Signatur 1 Treffer, alter Wert geprüft, beim Entladen zurück). Ohne das kann auch die Höhle nur
+  Unterarm + Hand bzw. Unterschenkel + Fuß abtrennen.
+- Messung: Startzeilen `explosion-mehrere-glieder: an (wechsel|maske 0x..), …+0x26D8B14 hoehle bei …` und
+  `explosion-ansatz: an, …`; jede `explosion-teile`-Zeile endet auf `maske_hoehle=0x.. hoehle_durchlauf=+n
+  hoehle_explosion=+m`; nach jeder Explosion im Wechsel `explosion-hoehle: naechste maske 0x..`; Minuten-`bilanz` mit
+  `hoehle_durchlauf= hoehle_explosion=` (Zähler in der Höhle: wie oft durchlaufen, wie oft Explosion erkannt).
+- Tabellen-Log: `waffe … glied_ansatz=0|1` – das Kennzeichen, das 0x1426E03E0 für die Streichung liest.
+
+### Geändert
+
+- `explosion_gezielt` Standard 0 (war 1): neben der Höhle ohne Nutzen; die Messung v0.13 (13 Granaten, 6 ohne Wirkung)
+  zeigte, dass die Oberschenkel/Oberarm-Knochen nicht ankamen. Der Schalter bleibt, alte ini-Dateien gelten weiter.
+- Korrektur der Stück-Nummern (12. Lesung): 3/6/9/12 = Hand/Fuß, 4/7/10/13 = Unterarm/Unterschenkel, 5/8/11/14 = Stück am
+  Rumpf. Die Angabe `rumpfnah=` in `aufprall-ergebnis` (Bits 3/6/9/12) heißt damit in Wahrheit „Hand/Fuß“; die Zeile
+  selbst ist unverändert.
+
 ## [0.13.0] - 11.12.2026
 
 Nur Messung plus Vorschlag A aus recherche-explosion.md. Kein neuer Byte-Patch im Spielcode.
