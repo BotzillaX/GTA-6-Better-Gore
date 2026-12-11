@@ -25,7 +25,28 @@ Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-B
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
 zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
 
-## Testplan v0.16.1 – Rammen trennt ein ganzes Glied ab (noch nicht getestet; v0.16.0 lief im Spiel ohne Höhle)
+## Test v0.16.1 – Ergebnis (11.12.2026 18:21–ca. 18:40, vodka-11): erledigt, Ja
+Kevin: „es hat funktioniert … die Leute, die man jetzt mit hoher Geschwindigkeit rammt, die verlieren wirklich jetzt
+Gliedmaßen“. Startzeile ohne FEHLER (Höhle bei +0x26D8BE2 gesetzt). Bilanz im `shvi.log`:
+`wurf_durchlauf=95 wurf_abriss=43 wurf_bruch=43 wurf_unter_tempo=9 wurf_spieler=0`, teile_neu glied=33 abschnitt=34,
+abschnitt_mit_wurf_abriss=32. Abrisse bei 147–341 km/h gemessen, bei 85 km/h ein NPC nur Bruch (halb-Takt).
+Nicht getrennt im Log: ob der Abriss beim Kontakt mit dem Auto oder beim Aufprall auf ein Objekt entsteht (die Höhle
+nimmt alle drei Aufprall-Waffen CEF2385B/2335D2E1/4C9EF866; Todesursache fast immer 2335D2E1 = Fahrzeug).
+Langsam über Bein/Kopf rollen bringt weiter nichts (Rad-Weg braucht Rad-Zeit, Grenze 64–77).
+
+## Backlog (Kevin 11.12.2026, für das nächste Update – noch nichts gebaut)
+| Wunsch | Was dazu belegt ist |
+|---|---|
+| Tempo-Stufen realistischer (Liste Tempo → Effekt, dann Werte festlegen) | Heute nur eine Schwelle `fahrzeug_abriss_ab_kmh=60` + `halb` |
+| Abgetrennte Glieder / Gehirn bleiben liegen statt schnell zu verschwinden | nichts gelesen |
+| Leichen, denen Glieder fehlen, aufheben können | nichts gelesen |
+| Fahrrad-/Motorradfahrer verlieren beim schnellen Anrempeln Glieder | Fahrzeug-Wurf läuft nur für NPCs in Zustand 3–6 (16. Lesung); Fahrer nicht geprüft |
+| Aufprall gegen Baum/Wand macht Schaden bis Abriss | Aufprall-Waffen CEF2385B/4C9EF866 nimmt die Höhle schon an, aber nur nach eigenem Fahrzeugtempo |
+| Über Bein/Kopf fahren wirkt (Abriss, Kopf platzt) | Quetsch-Funktion 0x142D8AEE0: Bruch ab ~10–17, Abriss ab ~64–77, Grenzen 80/100/220/350 aus 0x141A10520 |
+| Ganzes Glied bleibt als ein Stück | nichts gelesen |
+| Messung: Abriss durch Auto-Kontakt oder Objekt-Aufprall trennen (Waffen-Hash je Wurf loggen) | Höhle kennt den Hash, loggt ihn nicht |
+
+## Alter Testplan v0.16.1 – Rammen trennt ein ganzes Glied ab
 
 - Soll (Kevin, v0.10 + 11.12.): ab etwa 60 km/h reißt ein tödlicher Aufprall praktisch immer sichtbar ein Glied ab;
   Brüche kommen weiter vor („beides“); Kugeln und Granaten wie bisher; unter 60 km/h wie im Original.
@@ -547,11 +568,10 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.16.1 installieren (`installieren.ps1 … -Version 0.16.1`), ini: `fahrzeug_x3=1`, `fahrzeug_wurf_glied=halb`, `fahrzeug_abriss_ab_kmh=60` | Leiter (nach Kevins Ja) | 1 |
-| Testplan v0.16.1 Schritte 1–7; jeden gerammten NPC kurz ansehen | Kevin | 2 |
-| Log per Skript auswerten (Tabelle „Auswertung“), Ergebnis hier eintragen | Claude | 3 |
-| Feinwahl: `halb` oder `1`, Tempo-Grenze, `fahrzeug_x3` 1/0, `fahrzeug_immer` | Kevin | 4 |
-| Granaten: `wechsel` (2 Granaten) / `15` (1 Granate) / `alle` oder `ansatz` festlegen | Kevin | 5 |
+| Tempo-Stufen für v0.17 festlegen (Vorschlag liegt bei Kevin) | Kevin | 1 |
+| v0.17: Stufen bauen + Waffen-Hash je Wurf loggen | Claude | 2 |
+| Backlog-Punkte oben einzeln lesen (erst Lesung, dann bauen) | Claude | 3 |
+| Granaten: `wechsel` (2 Granaten) / `15` (1 Granate) / `alle` oder `ansatz` festlegen | Kevin | 4 |
 
-Erledigt (alt): v0.13.0 installiert 16:11, getestet 16:15–16:22; v0.14.0 installiert und getestet; v0.15.0 installiert,
+Erledigt (alt): v0.16.1 installiert 18:21, getestet, Rammen bestätigt; v0.13.0 installiert 16:11, getestet 16:15–16:22; v0.14.0 installiert und getestet; v0.15.0 installiert,
 getestet 17:36–17:41 (siehe Ergebnisse).
