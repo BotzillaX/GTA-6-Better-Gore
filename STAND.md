@@ -1,23 +1,88 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.15.0 – **Mess-Version fürs Rammen**. Granaten-Teil wie 0.14.0 (unverändert). Kein neuer Patch im
-  Spielcode. Neu: Messung der Quetsch-Einträge (`quetsch`, `quetsch-ruecksetzer`, `teile-neu`, `bilanz-fahrzeug`);
-  Standard im Code für `fahrzeug_immer`, `fahrzeug_x3`, `fahrzeug_aufprall`, `fahrzeug_ganzes_glied` = aus (Original),
-  die Schalter bleiben. Gebaut 11.12.2026, installiert, **getestet 11.12. 17:36–17:41** (Ergebnis unten).
-  Rückfall: v0.14.0 in `releases\`.
-- **v0.16.0 (`fahrzeug_wurf_abriss`, Kandidat (c)) ist NICHT gebaut.** Das Gegenlesen vor dem Bau
-  (recherche-quetsch-stufen.md, „14. Lesung“) zeigt: Modus 0 kann an 0x1426D8506 nicht sichtbar abtrennen. Siehe
-  „v0.16.0 – nicht gebaut“ unten.
-- **Installierte ini (aus der `gestartet`-Zeile des Laufs 17:36):** `fahrzeug_x3=0`, `fahrzeug_immer=0`,
+- **Version:** 0.16.0 – **Rammen: ganzes Glied ab** (Kevins Weg H, 11.12.2026). Zweite Code-Höhle, hinter der
+  Waffenklassen-Kürzung der Gore-Entscheidung (0x1426D8BE8): aus dem Bruch des Fahrzeug-Wurfs werden die drei Stücke des
+  Glieds; `halb` lässt jedes zweite Ereignis Bruch; nur über `fahrzeug_abriss_ab_kmh` (60). Dazu die Messung aus Weg M.
+  Granaten-Teil (v0.14) und Rad-/Quetsch-Weg unverändert. **Gebaut 11.12.2026, NICHT installiert, NICHT getestet.**
+  Vorprüfung: recherche-quetsch-stufen.md, „15. Lesung“. Rückfall: v0.15.0 in `releases\`.
+- **Installierte ini (Stand 17:29, v0.15):** `fahrzeug_x3=0`, `fahrzeug_wurf=voll`, `fahrzeug_immer=0`,
   `fahrzeug_aufprall=0`, `fahrzeug_ganzes_glied=0`, `explosion_gezielt=0`, `explosion_mehrere_glieder=wechsel`,
-  `explosion_glied_teile=alle`, `explosion_ansatz=1`, `messung_fahrzeug=1`, `tabellen_log=0`.
+  `explosion_glied_teile=alle`, `explosion_ansatz=1`, `messung_fahrzeug=1`, `tabellen_log=0`. Für v0.16 siehe
+  „Installieren v0.16.0“ unten (eine Zeile ändern, zwei ergänzen).
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
 Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-Byte-Wert (`cmp eax, 10000` in 0x1433AB0B0)
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
 zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
+
+## Testplan v0.16.0 – Rammen trennt ein ganzes Glied ab (noch nicht getestet)
+
+- Soll (Kevin, v0.10 + 11.12.): ab etwa 60 km/h reißt ein tödlicher Aufprall praktisch immer sichtbar ein Glied ab;
+  Brüche kommen weiter vor („beides“); Kugeln und Granaten wie bisher; unter 60 km/h wie im Original.
+- Ist (v0.15, Original): 5 gerammte NPCs, 9 Bruch-Bits, kein Glied ab.
+- Gelesen (15. Lesung): der Bruch kommt als Bit 0xF..0x16 aus dem Fahrzeug-Wurf und geht mit der Maske an denselben
+  Aufruf 0x1433A8E00 wie die Granaten-Stücke. Die Höhle tauscht das Bit dort gegen die drei Stücke des Glieds.
+
+### Installieren v0.16.0 (macht der Leiter, Spiel beendet)
+
+`D:\gta6-mods\vorlagen\installieren.ps1 -Mod D:\gta6-mods\in-arbeit\better-gore -Version 0.16.0 -Grund "v0.16.0 Hoehle am Fahrzeug-Wurf (Weg H)"`
+
+In `D:\VIctory-scripthook\shvi\better-gore.ini` (vorher sichern):
+
+| Zeile | jetzt | für den Test | Grund |
+|---|---|---|---|
+| `fahrzeug_x3` | `0` | **`1`** | Wurf immer gewonnen (mit `fahrzeug_wurf=voll`); sonst nur 25 % je Treffer |
+| `fahrzeug_wurf` | `voll` | `voll` (bleibt) | |
+| `fahrzeug_immer` | `0` | `0` (bleibt) | nicht belegt nötig; erst wenn NPCs ohne `wurf_durchlauf` bleiben |
+| `fahrzeug_aufprall` | `0` | `0` (bleibt) | |
+| `fahrzeug_ganzes_glied` | `0` | `0` (bleibt) | |
+| `fahrzeug_wurf_glied` | fehlt | **`fahrzeug_wurf_glied=halb`** ergänzen | fehlt die Zeile, gilt `halb` ohnehin |
+| `fahrzeug_abriss_ab_kmh` | fehlt | **`fahrzeug_abriss_ab_kmh=60`** ergänzen | fehlt die Zeile, gilt 60 ohnehin |
+
+### Ablauf
+
+| Nr | Schritt (Kevin spielt normal) | Erwartete Log-Zeile / Beobachtung | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 1 | Spiel geladen | `better-gore: geladen v0.16.0` | | | |
+| 2 | Spiel geladen | `better-gore: fahrzeug-wurf-glied: an (halb), …+0x26D8BE8 hoehle bei …, ab 60 km/h, …, gelesen E9 … 90 90 90 90` (`FEHLER` → nichts geändert, nicht testen) | | | |
+| 3 | Spiel geladen | `fahrzeug-wurf: an (voll), …` (wenn `fahrzeug_x3=1`), `fahrzeug-immer: aus`, `explosion-mehrere-glieder: an (wechsel) …`, `fahrzeug-messung: an, …` | | | |
+| 4 | 5–10 NPCs mit deutlich über 60 km/h rammen, danach **jeden** kurz ansehen: Glied ab / Bruch / nichts | je neuem Stück (0,5 s später) `teile-neu ped=… klasse=abschnitt … wurf_hoehle=abriss … verwalter_knochen=a->b (gestiegen)` bzw. `klasse=glied … wurf_hoehle=bruch` | | | |
+| 5 | 2–3 NPCs **langsam** (unter 40 km/h) tödlich überfahren, vorher 3 s langsam fahren | `teile-neu … klasse=glied … wurf_hoehle=unter_tempo`; kein Glied ab (nur Bruch wie im Original) – außer Rad auf dem Körperteil (Quetsch-Weg, `spur=quetsch_…`) | | | |
+| 6 | Gegenprobe: 1 Granate neben eine Leiche, Pistole auf eine Leiche | Granate wie v0.14 (`explosion-teile … hoehle_explosion=+1`); bei beiden `wurf_durchlauf` **unverändert** | | | |
+| 7 | Nach einer Minute | `bilanz-fahrzeug: … wurf_hoehle=halb wurf_durchlauf=N wurf_abriss=A wurf_bruch=B wurf_unter_tempo=U wurf_spieler=0 scharf=…` | | | |
+
+### Auswertung (per Skript zählen, steht auch in `bilanz-fahrzeug`)
+
+| Befund | Bedeutung | Folge |
+|---|---|---|
+| `wurf_abriss>0` **und** `teile-neu … klasse=abschnitt … wurf_hoehle=abriss` **und** `verwalter_knochen` gestiegen **und** Kevin: „Glied ab“ | Höhle wirkt, Stücke angenommen und sichtbar | **gelöst**; danach nur noch Feinwahl `halb`/`1`, Tempo, `fahrzeug_x3` |
+| `wurf_durchlauf=0` trotz Rammen | der Fahrzeug-Wurf lief nicht oder wurde nie gewonnen | Startzeilen 2/3 prüfen; `fahrzeug_x3=1`? Bleibt es 0: `fahrzeug_immer=1` (nur ini), sonst an 0x1426D8269 (dil) weiterlesen |
+| einzelne gerammte NPCs ohne jede `teile-neu`-Zeile, `wurf_durchlauf` sonst > 0 | für diese NPCs kein gewonnener Wurf | `fahrzeug_immer=1` probieren (nur ini) |
+| `wurf_unter_tempo>0`, `wurf_abriss=0`, Kevin war schnell | Byte „scharf“ kam nicht an (`scharf=0` in der Bilanz, oder Startzeile `tempo-befehle fehlen`) | Tempo-Messung prüfen; Gegenprobe `fahrzeug_abriss_ab_kmh=0` |
+| `wurf_abriss>0`, aber keine `klasse=abschnitt`-Zeile (`neu` leer oder nur `glied`) | 0x1433A8E00/0x1433A9730 hat die Stücke abgelehnt (Ped-Tags, Teil-Daten, Knochen schon weg) | dort für diesen Ped weiterlesen, nicht raten |
+| `klasse=abschnitt` gebucht, `verwalter_knochen` **gleich** | gebucht, aber der Abarbeiter hat keine Knochen eingetragen | hinter der Buchung weiterlesen (0x14582EA00 → 0x1433A9B50) |
+| `klasse=abschnitt` + `verwalter_knochen` gestiegen, Kevin sieht **nichts** | Darstellung hängt hinter dem Verwalter | dahinter weiterlesen (Ragdoll-Schalter 0x142D8CDF0 / Modell-Tausch 0x1409956D0) |
+| `teile-neu … basis=null… klasse=abschnitt spur=aufprall_stempel`, `wurf_fenster=+0/…` | Abschnitt aus dem Handler-Weg beim ersten Aufprall (Messlücke der 14. Lesung, jetzt sichtbar) | zählen; mit `verwalter_knochen` und Kevins Blick klären, ob der sichtbar ist |
+| `wurf_spieler>0` | ein Fahrzeug-Wurf traf die Spielfigur, die Höhle hat nichts getan | so gewollt |
+| Schritt 6: `wurf_durchlauf` steigt bei Kugeln/Granaten | Erkennung zu weit | sofort `fahrzeug_wurf_glied=0`, melden |
+| Absturz beim Rammen | Höhle verdächtig | `fahrzeug_wurf_glied=0`, Absturzbericht sichern |
+
+Hinweise: `wurf_fenster` und `wurf_hoehle` gelten für alle NPCs im selben halben Sekunden-Fenster zusammen (wie bei
+den Granaten). `halb` zählt global: 1., 3., 5. … gewonnener Wurf = Abriss. Die `teile-neu`-Zeile kommt 0,5 s nach dem
+Ereignis (sie wartet auf den Verwalter).
+
+### Preis und Rückweg (v0.16.0)
+
+| Schalter | Wert | Preis | Rückweg |
+|---|---|---|---|
+| `fahrzeug_wurf_glied` | `halb` (Standard) / `1` | zweite Code-Höhle (9 Byte Spielcode → Sprung, keine Unwind-Daten; sie ruft aber nichts auf). Gilt für **jeden** gewonnenen Fahrzeug-Wurf: auch NPC-Fahrzeuge, auch NPCs, die überleben (der Wurf verlangt „tödlich oder schwer verletzt“), auch die Aufprall-„Waffen“ CEF2385B/4C9EF866 (Zusammenstoß mit Nicht-Fahrzeugen, z. B. Boden). Umgeht für dieses Ereignis die Kürzung des Spiels, auch deren Sonderfall „gar kein Abschnitt“ (Bedeutung nicht gelesen). Das Glied zerfällt in drei Stücke (wie `explosion_glied_teile=alle`). Mehrere Würfe je NPC → mehrere Glieder möglich | `fahrzeug_wurf_glied=0` = Original-Bytes |
+| `fahrzeug_abriss_ab_kmh` | `60` | Maß ist das höchste Tempo des **eigenen** Fahrzeugs der letzten 2 s; Folgetreffer später als 2 s nach dem letzten schnellen Moment bleiben Bruch; ohne die zwei Tempo-Befehle bleibt die Höhle unscharf | `0` = keine Grenze |
+| `fahrzeug_x3` + `fahrzeug_wurf=voll` | `1` (Standard neu) | jeder solche Treffer gewinnt den Wurf – auch langsam: unter der Tempo-Grenze dann **mehr Brüche** als im Original (jeder statt jeder vierte); mit `halb` kann ein NPC bei vielen Treffern mehrere Glieder verlieren | `fahrzeug_x3=0` (25 % wie im Original; Rechnung aus v0.15: dann etwa jeder zweite gerammte NPC ein Glied) oder `fahrzeug_wurf=3` (76 %) |
+| `fahrzeug_immer` | `0` | – (aus) | `1` ließe auch den allerersten Kontakt am stehenden NPC würfeln |
+
+Risiko wie bisher: Prüfsummen des Spiels nicht untersucht (v0.14-Höhle läuft seit 11.12. ohne Auffälligkeit).
 
 ## Test v0.15.0 – Ergebnis (11.12.2026 17:36–17:41, larp, alle Fahrzeug-Schalter Original)
 
@@ -34,7 +99,9 @@ Log `shvi.log` per Skript gezählt (Zeilen mit `better-gore:` ab 17:36).
 Folgerung: Rammen = Fahrzeug-Wurf (`spur=keine`), Rad = Quetsch-Stufen (Bruch ~12–17, Abriss ~64–77). Der Rad-Weg
 funktioniert im Original.
 
-## v0.16.0 – nicht gebaut (Gegenlesen 11.12.2026, 14. Lesung)
+## Vorgeschichte: `fahrzeug_wurf_abriss` (1 Byte) – nicht gebaut (Gegenlesen 11.12.2026, 14. Lesung)
+
+Kevin hat danach Weg H gewählt; gebaut als v0.16.0 (oben).
 
 - Soll (Kevin): schnelles Rammen trennt sichtbar ein Glied ab; Brüche sollen auch vorkommen („beides“).
 - Geplant war Kandidat (c): Byte 0x1426D8505 `01` → `00` (`fahrzeug_wurf_abriss=0|1|halb`).
@@ -52,7 +119,7 @@ funktioniert im Original.
   nicht gebaut. [Vermutung, stark gestützt] nur an einer Stelle: dass die Fahrzeug-„Waffe“ nicht zur
   Explosions-Klasse zählt (Schadensart ist Laufzeitdatum).
 
-### Wege von hier (nichts gebaut, Kevin entscheidet)
+### Wege von damals (Kevin hat H gewählt; M ist in v0.16.0 mit eingebaut)
 
 | Weg | Änderung | Wirkung | Preis | Rückweg |
 |---|---|---|---|---|
@@ -395,6 +462,9 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
   (H+0x48) ab; ob der Kopf dabei „platzt“ oder nur Glieder abgehen, ist nicht gelesen. Kein Teil dieser Version.
 
 ## Ergebnisse
+- v0.16.0 (11.12., gebaut, nicht getestet): 15. Lesung – eine Stelle hinter der Kürzung (0x1426D8BE8) reicht; Bruch-Bit
+  + Aufprall-Waffe = Fahrzeug-Wurf; Höhlen-Bytes offline zurückgelesen und ausgeführt (19 Fälle). Log v0.15 je NPC:
+  3 von 5 gerammten NPCs mit Bruch-Bits (4, 4, 1), 2 ohne → Standard `fahrzeug_x3=1`.
 - v0.15.0 (11.12. 17:36–17:41): Rammen = Fahrzeug-Wurf (7× `klasse=glied spur=keine`), Rad = Quetsch-Stufen (Bruch
   ~12–17, Abriss ~64–77, Original funktioniert). 14. Lesung: Kandidat (c) (Fahrzeug-Wurf auf Modus 0) kann nicht
   sichtbar abtrennen (Waffenklassen-Kürzung streicht die Stücke) → v0.16.0 nicht gebaut. Messlücke: erste Bits eines
@@ -465,10 +535,11 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| Weg wählen: M (erst messen), H (Höhle am Fahrzeug-Wurf), K, S oder Rammen ruhen lassen – Tabelle „Wege von hier“ oben | Kevin | 1 |
-| Bei M: `teile-neu` für erste Bits + Verwalter-Knochen bauen (v0.16.0 als Mess-Version), installieren, ein Lauf Rammen; Kevin sieht jeden gerammten NPC kurz an | Claude baut, Leiter installiert, Kevin testet | 2 |
-| Bei H: zuerst den Ausstieg hinter der Kürzung und die Leser von `[rsp+0x50]` lesen (15. Lesung), dann bauen | Claude | 2 |
-| Granaten: `wechsel` (2 Granaten) / `15` (1 Granate) / `alle` oder `ansatz` festlegen | Kevin | 3 |
+| v0.16.0 installieren (`installieren.ps1 … -Version 0.16.0`), ini: `fahrzeug_x3=1`, `fahrzeug_wurf_glied=halb`, `fahrzeug_abriss_ab_kmh=60` | Leiter (nach Kevins Ja) | 1 |
+| Testplan v0.16.0 Schritte 1–7; jeden gerammten NPC kurz ansehen | Kevin | 2 |
+| Log per Skript auswerten (Tabelle „Auswertung“), Ergebnis hier eintragen | Claude | 3 |
+| Feinwahl: `halb` oder `1`, Tempo-Grenze, `fahrzeug_x3` 1/0, `fahrzeug_immer` | Kevin | 4 |
+| Granaten: `wechsel` (2 Granaten) / `15` (1 Granate) / `alle` oder `ansatz` festlegen | Kevin | 5 |
 
 Erledigt (alt): v0.13.0 installiert 16:11, getestet 16:15–16:22; v0.14.0 installiert und getestet; v0.15.0 installiert,
 getestet 17:36–17:41 (siehe Ergebnisse).

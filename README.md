@@ -57,7 +57,32 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 
 Auswerten per Skript: `D:\gta6-mods\werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`.
 
-## Neu in v0.15.0 (Mess-Version fürs Rammen, kein neuer Spielcode-Patch)
+## Neu in v0.16.0 (Rammen: ganzes Glied ab – Code-Höhle am Fahrzeug-Wurf)
+
+Beim Rammen würfelt das Spiel je Treffer an einem NPC am Boden (25 %) und setzt bei Gewinn nur einen offenen Bruch
+(Stücke 0xF..0x16). v0.16.0 hängt hinter die Waffenklassen-Kürzung der Gore-Entscheidung eine zweite Code-Höhle
+(0x1426D8BE8, 9 Byte): hat ein Ereignis ein Bruch-Bit **und** eine Aufprall-„Waffe“, werden die drei Stücke dieses
+Glieds in die Maske gesetzt und das Bruch-Bit gelöscht. Vorprüfung: `recherche-quetsch-stufen.md`, „15. Lesung“.
+
+| Schalter | Standard | Wirkung | Preis | Rückweg |
+|---|---|---|---|---|
+| `fahrzeug_wurf_glied` | `halb` | `halb`: jedes zweite Ereignis ganzes Glied ab, das andere bleibt Bruch · `1`: immer ganzes Glied · `0`: Original | zweite Höhle im Spielcode (9 Byte → Sprung); gilt für jeden gewonnenen Fahrzeug-Wurf der Welt, auch an lebenden NPCs; umgeht für dieses Ereignis die Kürzung des Spiels (auch deren Sonderfall „gar kein Abschnitt“) | `fahrzeug_wurf_glied=0` |
+| `fahrzeug_abriss_ab_kmh` | `60` | Glied ab nur, wenn das eigene Fahrzeug in den letzten 2 s schneller war; darunter bleibt es beim Bruch | Folgetreffer später als 2 s nach dem letzten schnellen Moment bleiben Bruch; zu Fuß nie Abriss | `0` = keine Tempo-Grenze |
+| `fahrzeug_x3` | `1` (war 0) | zusammen mit `fahrzeug_wurf=voll`: der Wurf ist immer gewonnen (statt 25 %) → „praktisch immer“ | auch unter der Tempo-Grenze dann bei jedem solchen Treffer ein Bruch statt bei jedem vierten | `fahrzeug_x3=0` |
+| `fahrzeug_immer` | `0` | unverändert aus: beim Rammen ist der NPC nach dem ersten Kontakt am Boden | – | – |
+
+Neue Log-Zeilen:
+- `better-gore: fahrzeug-wurf-glied: an (halb|immer), …+0x26D8BE8 hoehle bei …, ab NN km/h, …, gelesen E9 … 90 90 90 90`
+  (`FEHLER …` = nichts geändert; `aus (ini …)` = Original)
+- `teile-neu …` jetzt auch für die **ersten** Bits eines NPC (`basis=null(maske_vorher_unlesbar)`), 0,5 s verzögert,
+  dafür mit `wurf_hoehle=abriss|bruch|unter_tempo|keine|aus wurf_fenster=+a/+b/+u verwalter_knochen=vorher->nachher
+  (gestiegen|gleich) verwalter_maske=0x… nach_ms=…`. `basis=erstsicht` = der NPC hatte die Bits schon, als die Messung
+  ihn zum ersten Mal sah (zählt nicht als neu).
+- `bilanz-fahrzeug: … teile_neu(… erstbits=… erstsicht=… verwalter_mehr=… abschnitt_mit_wurf_abriss=…) wurf_hoehle=…
+  wurf_durchlauf=… wurf_abriss=… wurf_bruch=… wurf_unter_tempo=… wurf_spieler=… scharf=0|1`: Zähler aus der Höhle
+  (`wurf_durchlauf` = gewonnene Fahrzeug-Würfe insgesamt).
+
+## v0.15.0 (Mess-Version fürs Rammen, kein neuer Spielcode-Patch)
 
 | Schalter | Standard | Wirkung | Rückweg |
 |---|---|---|---|

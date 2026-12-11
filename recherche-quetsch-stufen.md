@@ -348,3 +348,180 @@ Modus 0 für die heute brechenden Körperteile liefert. Aus dem Bruch würde „
 
 Empfehlung zur Reihenfolge: erst M (schließt die Messlücke und klärt, ob der schon vorhandene Abschnitt beim ersten
 Aufprall sichtbar ist), dann H oder gar nichts. K und S erfüllen das Soll nicht.
+---
+
+# 15. Lesung: Vorprüfung Weg H – Code-Höhle am Fahrzeug-Wurf (11.12.2026, vor dem Bau von v0.16.0)
+
+Quelle wie oben (`game_scarlett_master.exe`, Build 1794606036, capstone + pefile, Wegwerf-Skripte gelöscht). Log:
+`D:\VIctory-scripthook\shvi\shvi.log`, Lauf v0.15.0 17:36–17:41 (per Skript je NPC ausgewertet). Kein Spielstart.
+Anlass: Kevin hat am 11.12. Weg H gewählt („weiter was gut ist“): schnelles Rammen soll sichtbar ein ganzes Glied
+abtrennen, Brüche sollen weiter vorkommen („beides“), Kugeln bleiben unverändert.
+
+**Ergebnis: Die Vorprüfung trägt den Bau.** Eine Stelle, 9 Byte, hinter der Kürzung; kein Abbruchgrund gefunden.
+
+## Soll / Ist / Prämisse
+- Soll: ab etwa 60 km/h reißt ein tödlicher Aufprall praktisch immer ein Glied ab; Brüche dürfen bleiben.
+- Ist (v0.15, alle Fahrzeug-Schalter Original): 5 gerammte NPCs, 9 Bruch-Bits (0xF..0x16), kein Glied ab.
+- Angegriffene Prämisse aus dem Auftrag: „man braucht zwei Stellen (Merker am Aufruf + Ergänzung nach der Kürzung)“.
+  **Nicht nötig:** das Bruch-Bit in der Maske ist selbst der Merker – in dieser Funktion setzt es nur der gewonnene
+  Fahrzeug-Wurf (siehe a).
+
+## Kurzfassung
+| Frage | Ergebnis | Status |
+|---|---|---|
+| a) Stelle | **0x1426D8BE8** `mov rcx, gs:[0x58]` (9 Byte, ein Befehl). Dort laufen alle Wege wieder zusammen (0x1426D8BE2), hinter der Kürzung, vor 0x1433A8E00. Erkennung: Bruch-Bit 0xF..0x16 in `[rsp+0x140]` **und** Aufprall-Waffe in `[[rsp+0x48]+0x7C]` | belegt |
+| a) zustandsgleich | Höhle benutzt nur rcx und die Flags. rcx schreibt der ersetzte Befehl selbst (läuft zuletzt), Flags setzt 0x1426D8BF5 neu, rax (TLS-Index) bleibt unberührt, kein Aufruf, kein Stack. Kein Sprungziel in 0x1426D8BE9..BF0, nichts RIP-relativ | belegt |
+| b) Glied | 0xF/0x10 → 3,4,5 (linker Arm) · 0x11/0x12 → 6,7,8 · 0x13/0x14 → 9,10,11 (linkes Bein) · 0x15/0x16 → 12,13,14. Die Höhle setzt alle drei Stücke und löscht die Bruch-Bits | Zuordnung belegt (zwei unabhängige Stellen) |
+| c) Weg danach | derselbe Aufruf 0x1426D8CD4 `0x1433A8E00(Verwalter, R)` wie bei den Granaten (v0.14, von Kevin bestätigt). Je Bit dieselben Prüfungen für Bruch- und Abschnitt-Stücke; keine Fahrzeug-Sonderregel gefunden | belegt; Sichtbarkeit beim Rammen [Vermutung bis zum Test] |
+| d) „beides“ | `lock btc qword [Schalter], 0` in der Höhle: 1., 3., 5. … Ereignis Abriss, 2., 4. … bleibt Bruch | [eigene Lösung], offline ausgeführt |
+| e) Chance | Original 25 % je Treffer am NPC am Boden. Für „praktisch immer“ reicht das nicht (2 von 5 NPCs ohne jedes Bit). `fahrzeug_x3=1`+`voll` nötig [gestützt]; `fahrzeug_immer` nicht belegt nötig | Log + [Vermutung] |
+
+## a) Die Stelle (belegt)
+```
+1426D8BD1  lea rcx,[rsp+0xe0] ; and rdx,[rcx+0x60] ; call 0x1424aeb50      Kürzung speichern (0x1424AEB50 = mov [rcx+0x60],rdx ; ret)
+1426D8BE2  mov eax,[rip+0x472ff44]        <- Ziel von 0x1426D8741 (Weg [rsp+0x50]==0) und 0x1426D8BCF (keine Kürzung), sonst Durchfall
+1426D8BE8  mov rcx,gs:[0x58]              <- 65 48 8B 0C 25 58 00 00 00 : ersetzt durch jmp Höhle + 4 NOP
+1426D8BF1  mov rax,[rcx+rax*8]
+1426D8BF5  cmp byte [rax+8],0 ; jne ; call 0x1455db994
+1426D8C03  mov r13,[rip+0x847e17e]        = [0x14AB56D88] = Verwalter (ab hier ist r13 nicht mehr der Ped)
+…          Sperre des Verwalters (lock cmpxchg [r13+0x22]) …
+1426D8CC9  lea rdx,[rsp+0xe0] ; mov rcx,r13 ; call 0x1433a8e00            (zweite Form bei 0x1426D8F41)
+1426D8CD9  mov r13,[rsp+0x58]             Ped zurück; 0x1426D8D43 liest [r13+0x9C] = Ped-Id
+```
+- **Alle Wege kommen vorbei:** Funktion 0x1426D7BA0..0x1426D9D88 (`.pdata`), linear zerlegt (2035 Befehle), kein
+  indirekter Sprung. Auf 0x1426D8BE2 zielen nur 0x1426D8741 und 0x1426D8BCF; der dritte Zugang ist der Durchfall hinter
+  der Kürzung. Der Fahrzeug-Wurf (0x1426D850B, 0x1426D86DB) geht immer nach 0x1426D86E0 und von dort entweder über
+  0x1426D873F direkt oder über den Zähler-Weg (Auslagerungen 0x1426D9663 → 0x1426D8938, 0x1426D9CDC → 0x1426D878D,
+  0x1426D9D28 → 0x1426D87B2 kommen zurück) nach 0x1426D8B89/0x1426D8B90 → Kürzung → 0x1426D8BE2.
+- **Zwischen 0x1426D8BE2 und dem Aufruf schreibt niemand die Maske:** alle Zugriffe auf `rsp+0xE0` / `rsp+0x140` der
+  Funktion gelistet – Schreiber über `lea rcx,[rsp+0xE0]` nur bei 0x1426D84F8, 0x1426D8699, 0x1426D8AAB, 0x1426D8AD6,
+  0x1426D8B23..B73, 0x1426D8BD1 und die Schleife 0x1426D88D2; Leser `[rsp+0x140]` erst ab 0x1426D8CE6.
+- **Sprungziele:** kein rel32 (`E8`/`E9`/`0F 8x`) aller ausführbaren Abschnitte und kein Sprung der Funktion zielt in
+  0x1426D8BE9..0x1426D8BF0. Auf 0x1426D8BE8 selbst zielt nichts (nur Durchfall von 0x1426D8BE2).
+- **Was dort lebt:** rax (aus 0x1426D8BE2, wird bei 0x1426D8BF1 gelesen) – die Höhle fasst es nicht an. rcx wird vom
+  ersetzten Befehl geschrieben, davor ist es frei. Flags: nächster Leser `jne` 0x1426D8BFC hinter dem `cmp`
+  0x1426D8BF5. rdx, r8–r11, xmm: von der Höhle nicht benutzt. Kein Aufruf in der Höhle → keine Unwind-Frage,
+  kein Stack-Zugriff außer Lesen/Verodern von `[rsp+0x140]`, Lesen von `[rsp+0x48]` und `[rsp+0x58]`.
+- **Erkennung „kam vom Fahrzeug-Wurf“:**
+  - Bruch-Bits 0xF..0x16 in R+0x60. R wird am Funktionsanfang gebaut (0x141BFC6F0: `[R+0x60] = 0`,
+    `[R+0x68] = 0xE4DF46D5`). Setzer in der Funktion: 0x1433A8D00 mit Modus 1 nur bei 0x1426D8506 (alle 7 Aufrufer von
+    0x1433A8D00 gelesen), 0x141B77B50 mit 0x13/0x15 nur bei 0x1426D86DB (alle 34 Aufrufer gelistet: in der
+    Gore-Entscheidung sonst nur 3/6/9/12 bei 0x1426D8B30..B80 und Bit 0 im Kopf-Weg 0x1426E01DD). Beide liegen hinter
+    dem gewonnenen Wurf 0x1426D82A7. Nicht ganz gelesen: 0x143BB6630 (Schleife 0x1426D88DA, bekommt R) – darum
+    zusätzlich:
+  - Aufprall-Waffe: E = `[rsp+0x48]` (ein Schreiber, 0x1426D7D93 `mov [rsp+0x48],rbx`, rbx = 1. Argument; das Spiel
+    lädt r14 an zwölf Stellen daraus zurück). Das Spiel selbst prüft `[E+0x7C]` gegen CEF2385B / 2335D2E1 / 4C9EF866
+    (0x1426D8250 `mov edx,[r14+0x7c]` → 0x1426DFFEF → 0x1426E004E `call 0x140019DA0` = `mov [rdx],ecx ; ret` →
+    0x1426E0055 / 0x1426E005C / 0x1426E0071). Für alle anderen Waffen ist p = 0 und der Wurf nie gewonnen.
+- **Spielfigur:** Ped der Entscheidung = `[rsp+0x58]` (ein Schreiber 0x1426D7FAE `mov [rsp+0x58],rdi`; 0x1426D7FA0
+  liest `[rdi+0x9C]` als Ped-Id, 0x1426D8CD9/0x1426D8D43 ebenso) = der Zeiger aus `shvi::entity_ptr`. r13 wäre an der
+  Stelle auch noch der Ped, aber `[rsp+0x58]` hängt an keinem Register.
+- **Verworfen – zwei Stellen (Merker am Aufruf 0x1426D84F4):** mehr Eingriff, kein Gewinn; der Merker steht schon
+  in der Maske.
+- **Verworfen – Stelle 0x1426D8BB3** (`mov rdx,0xFFFF924F`, vor der Kürzung): müsste rdx mitverändern, liegt in den
+  Bytes der Signatur von `explosion_ansatz`, und läuft nur auf dem Weg `[rsp+0x50] != 0`. Vorteil wäre: die erste
+  Kürzung (0x1426E0370 wahr → gar kein Abschnitt) bliebe geachtet – siehe Restrisiko.
+- Signaturen (je genau 1 Treffer in den ausführbaren Abschnitten, mit den Zeichenketten aus dem Quelltext geprüft):
+  Stelle `48 8D 8C 24 E0 00 00 00 48 23 51 60 E8 ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 65 48 8B 0C 25 58 00 00 00 48 8B 04 C1 80
+  B8 08 00 00 00 00 75 05 E8` (0x1426D8BD1, Stelle +23); Waffen-Abfrage `89 F9 48 89 DA E8 ?? ?? ?? ?? 8B 03 3D 5B 38 F2 CE
+  74 07 3D E1 D2 35 23 75 0E 4D 85 F6 75 ?? C5 F8 57 C0 E9 ?? ?? ?? ?? 3D 66 F8 9E 4C` (0x1426E0049).
+
+## b) Welches Glied (belegt)
+Zwei Stellen im Spielcode ordnen die Bruch-Stücke paarweise den Gliedern zu:
+- 0x1433A9730 (Annahme je Stück) sperrt nach Ped-Tag: Stücke 4/5 **und** 0xF/0x10 hängen am selben Tag 0xE44451CC
+  (0x1433A990B, 0x1433A996D), 7/8 und 0x11/0x12 an 0xEE21E2CB, 0xA/0xB und 0x13/0x14 an 0x4D88DE50, 0xD/0xE und
+  0x15/0x16 an 0x5B065133. Hand/Fuß (3, 6, 9, 0xC) haben eigene Tags (0xA723F973, 0x2C577F37, 0x32D893FF, 0x2398C46E).
+- Nachbearbeitung 0x1426D8D6D ff. (12. Lesung): Bit 4 oder 0xF → skel_l_forearm, 7 oder 0x11 → skel_r_forearm,
+  10 oder 0x13 → skel_l_calf, 13 oder 0x15 → rechtes Bein.
+- Tag-Tabelle der 14. Lesung: 0x10/0x12/0x14/0x16 am Tag der Mittel-Stücke 4/7/0xA/0xD.
+
+Die Höhle: `test ecx,0x18000 → or [rsp+0x140],0x38`, `0x60000 → 0x1C0`, `0x180000 → 0xE00`, `0x600000 → 0x7000`,
+danach `and [rsp+0x140],~0x7F8000`. `or qword [rsp+0x140], Maske` ist die eingebaute Form von 0x141B77B50, wie in v0.14.
+
+**Bruch-Bit löschen – stört es, wenn es bleibt?** Nicht entscheidbar aus dem Code: 0x1433A8E00 prüft und bucht jedes
+Bit einzeln, die Reihenfolge der Anwendung im Abarbeiter und was ein Bruch an einem im selben Ereignis abgetrennten
+Glied zeigt, ist nicht gelesen. Darum wird es gelöscht (eine Unbekannte weniger). Bruch **vor** Abriss am selben Glied
+stört nicht – im Log v0.15 gemessen (Rad-Lauf, Ped …229): 0x13 und 0x14 gebucht, 6 s später 0xA angenommen; 0x16, dann
+0xD; 0x10/0x12, dann 0x7 – und Kevin: „irgendwann geplatzt“.
+
+## c) Weg der ergänzten Maske (belegt) und weitere Sperren
+- Es ist **derselbe Aufruf** wie bei den Granaten: die v0.14-Höhle verodert bei 0x1426D8B14 in dieselbe R, und beide
+  Masken gehen bei 0x1426D8CD4 (bzw. 0x1426D8F4x) an 0x1433A8E00. Kevin hat das Ergebnis dort bestätigt (v0.14).
+- 0x1433A8E00 (gelesen 0x1433A8E00..0x1433A90BA): Maske 0 → nichts; Eingangstor `[R+0x6E] != 0` oder 0x1433A9680(Ped);
+  dann je Nummer 0..0x17 (Liste 0x1463FA6C0). Für **alle** Stücke 3..0x16 – Abschnitte wie Brüche – derselbe Block
+  0x1433A9065: Ped-Komponente `[+0x2E] & 0x40` / `[+0xBA] & 0x40` → abgelehnt, sonst `[R+0x6D] == 1` (setzt
+  0x1426D7D8B immer) → 0x1433A9730. Das Eingangstor und dieser Block sind für den Bruch von heute schon offen, sonst
+  wären die Bruch-Bits nicht gebucht worden.
+- 0x1433A9730 je Stück: Ped-Tags (siehe b), 0x1452DF110, Teil-Daten 0x140997150(Stück, Ped, `[R+0x68]`) müssen
+  existieren, dann: Teil-Daten ohne Knochen (`[+0x44] == 0`) → angenommen; sonst angenommen, solange mindestens ein
+  Knochen des Stücks noch nicht in der Verwalter-Liste des Peds steht. Eine Abfrage nach Zustand, Waffe oder
+  „Fahrzeug“ gibt es dort nicht.
+- **Nachbearbeitung** 0x1426D8CE6 ff. liest die Maske: Zähler des Glieds auf 0, Effekte; für `0x38`/`0x1C0`/`0xE00`/
+  `0x7000` derselbe Zweig (`test eax,0x4920 → 0x1426D975C`) wie bei der Granate mit `explosion_glied_teile=alle`.
+- **Restrisiko (belegt, dass es die Stelle gibt; Wirkung Laufzeit):** die Höhle sitzt hinter der Kürzung und umgeht
+  damit für dieses eine Ereignis auch deren ersten Zweig: 0x1426E0370 wahr (Ped-Komponente 0x144DD7540 mit
+  `[+0x10] & 0x20` und `[+0x898] != 0`, oder Waffen-Kennzeichen `+0x16E & 0x20` über 0x1432EEB20) → das Spiel ließe
+  dann gar keinen Abschnitt zu. Welche Peds/Waffen das sind, steht nicht in der exe. Genau dieses Umgehen ist Weg H
+  („Kürzung für diesen Fall umgehen“); die Prüfungen in 0x1433A8E00/0x1433A9730 bleiben.
+- Ebenso: auf dem Weg `[rsp+0x50] == 0` (Peds mit Komponente Zeile +0x33 oder +0xE, kein Zähler-Weg) wirkt die Höhle
+  auch. Für normale NPCs ist das nicht der Weg (14. Lesung).
+
+## d) „beides“ (halb)
+`lock btc qword [Höhle+0x228], 0` liefert das alte Bit im Carry und dreht es um: 1. Ereignis Abriss, 2. bleibt Bruch,
+3. Abriss … Global über alle NPCs, nicht je NPC. Bausteine: der Zähler-Befehl der v0.14-Höhle (`lock inc`), `btc` ist
+ein gewöhnlicher x64-Befehl (Intel SDM Vol. 2A „BTC“). [eigene Lösung]
+
+**Offline geprüft (statt zu hoffen):** die Höhlen-Bytes kommen aus einer reinen Funktion (`EmitRollCave`). Sie wurde
+1:1 in einen Wegwerf-Rahmen kopiert, mit capstone zurückgelesen (293 Byte, 43 Befehle, alle wie geplant) und auf diesem
+Rechner **ausgeführt** – 19 Fälle gegen einen nachgebauten Stack: jedes der acht Bruch-Bits → richtige drei Stücke,
+zwei Glieder auf einmal (0x220000 → 0x71C0), fremde Bits bleiben, Pistole → nichts, Spielfigur → nichts, unscharf →
+nichts, `halb` 1./2./3./4. Ereignis, Bit 0x17 ist kein Bruch-Bit; nach jedem Lauf rax unverändert und rcx = `gs:[0x58]`;
+Zähler am Ende 16/12/2/1/1 wie erwartet. Rahmen danach gelöscht.
+
+## e) Chance und Tempo
+Log v0.15 (alle Fahrzeug-Schalter Original, also 25 % und nur NPCs in Zustand 3–6), je NPC:
+
+| Ped | Aufprall | Bruch-Bits (jedes = ein gewonnener Wurf) |
+|---|---|---|
+| …229 | 285 km/h, `zustand_vorher=0`, Tod im selben 250-ms-Takt | 0x11 + 0x15 schon in der `tod`-Zeile, später 0xF, 0x13 → 4 |
+| …22D | 285 km/h, `zustand_vorher=0` | 0xF, 0x10, 0x11, 0x13 (1,6 s bis 5,3 s nach dem Tod, Tempo 285 → 120) → 4 |
+| …22F | 285 km/h | keins (nur Abschnitt 8 mit frischem Stempel = Handler-Weg) → 0 |
+| …22E | 285 km/h, `zustand_vorher=3` | keins → 0 |
+| …222 | 121 km/h, `zustand_vorher=4` | 0x11 (2,1 s nach dem Tod, Tempo 71) → 1 |
+
+- **Der erste Aufprall liefert schon Bruch-Bits, auch ohne `fahrzeug_immer`** (…229: zwei Bits im Takt des Aufpralls).
+  Ein Zusammenstoß besteht aus vielen Treffer-Ereignissen; nach dem ersten ist der NPC in Zustand 3–6 und jeder
+  weitere zählt. `fahrzeug_immer=1` (Maske 1E) ließe zusätzlich den allerersten Kontakt würfeln.
+- **Mit den v0.10-Schaltern am 11.12.** (ini-Sicherungen: `fahrzeug_x3=1`, `voll`, `fahrzeug_immer=1` von 13:28 bis
+  17:00): Lauf 15:27, 337 km/h, 3 NPCs binnen 1 s: `teile=0x2A0000` (drei Bits), `0x80000`, einmal nichts. Ohne die
+  Schalter (17:04, 17:36): ebenfalls Bits beim ersten Aufprall. Die Läufe sind zu klein und unterscheiden sich auch in
+  anderen Schaltern (`fahrzeug_aufprall`, `fahrzeug_ganzes_glied`) → **aus dem Log nicht trennbar**, ob die Schalter
+  mehr Bits brachten. Dass sie wirken, sagt nur die Lesung (7./8.): Maske 1E, Wurf ≤ 0,0328 < 0,25. [Vermutung]
+- **Nötig für „praktisch immer“?** Mit 25 %: 2 von 5 NPCs ohne einen einzigen gewonnenen Wurf, und mit `halb` wird nur
+  jeder zweite gewonnene Wurf ein Abriss. Das ist nicht „praktisch immer“. → `fahrzeug_x3=1` + `fahrzeug_wurf=voll`
+  (jeder Wurf gewonnen) ist dafür nötig [gestützt durch die Tabelle, nicht bewiesen: ob …22F/…22E überhaupt ein
+  Ereignis hatten, zeigt erst `wurf_durchlauf`]. `fahrzeug_immer` ist nicht belegt nötig → bleibt 0; zeigt der Test
+  NPCs ganz ohne `wurf_durchlauf`, ist das der nächste Schalter (nur ini).
+- **Tempo:** an der Stelle gibt es keine Geschwindigkeit (STAND v0.10). Die Höhle liest ein Byte „scharf“, das das
+  Plugin alle 100 ms setzt: höchstes Tempo des Spielerfahrzeugs der letzten 2 s ≥ `fahrzeug_abriss_ab_kmh`
+  (GET_VEHICLE_PED_IS_USING + GET_ENTITY_SPEED, seit v0.11 in der Messung, Werte im Log plausibel). Das 2-s-Fenster ist
+  nötig, weil der Aufprall selbst bremst und die Folgetreffer Sekunden später kommen (Tabelle: bis 5,3 s, dann meist
+  noch ≥ 71 km/h). Preis: das Byte gilt für alle Fahrzeug-Würfe der Welt, nicht nur für das Auto des Spielers; und ein
+  Folgetreffer später als 2 s nach dem letzten schnellen Moment bleibt Bruch.
+
+## Was v0.16.0 daraus baut
+| | Stelle | Original | Neu | Schalter |
+|---|---|---|---|---|
+| Höhle | 0x1426D8BE8, 9 Byte | `65 48 8B 0C 25 58 00 00 00` | `E9 rel32` + 4× `90`; Höhle: Bruch-Bit? Aufprall-Waffe? nicht Spielfigur? scharf? nicht der Bruch-Takt von `halb`? → Stücke verodern, Bruch-Bits löschen; dann der ersetzte Befehl, `jmp 0x1426D8BF1` | `fahrzeug_wurf_glied`, `fahrzeug_abriss_ab_kmh` |
+
+Keine fremde Quelle (Repo/PR/Mod) für diese Stelle gefunden → [eigene Lösung] aus den v0.14-Bausteinen und
+spieleigenen Befehlen.
+
+## Vermutung / offen
+- [Vermutung] Die abgetrennten Stücke sind beim Rammen genauso sichtbar wie bei der Granate (gleicher Aufruf, gleiche
+  Prüfungen – aber der Ped ist hier oft eben erst gestorben oder lebt noch; bei den Granaten war es meist eine Leiche).
+  Beweis im Test: `klasse=abschnitt` + `verwalter_knochen` gestiegen + Kevins Blick.
+- [Vermutung] Die Aufprall-„Waffen“ haben das Kennzeichen `+0x16E & 0x20` nicht (sonst hätte das Spiel für sie gar
+  keinen Abschnitt vorgesehen; die Höhle ginge trotzdem durch).
+- Nicht gelesen: 0x143BB6630; Bedeutung der Ped-Komponente 0x144DD7540 `[+0x10] & 0x20` / `[+0x898]`; wie viele
+  Treffer-Ereignisse ein Zusammenstoß erzeugt (misst `wurf_durchlauf`).

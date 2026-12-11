@@ -7,17 +7,47 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
-Keine Änderung am Code. Geplant war v0.16.0 mit `fahrzeug_wurf_abriss` (Fahrzeug-Wurf der Gore-Entscheidung von
-Modus 1 „Bruch“ auf Modus 0 „Abriss“, Byte 0x1426D8505). Das Pflicht-Gegenlesen (recherche-quetsch-stufen.md,
-„14. Lesung“) zeigt: hinter dem Aufruf streicht die Waffenklassen-Kürzung des Spiels (0x1426D8B90..0x1426D8BDD) die
-Stücke, die Modus 0 dort liefert – die Brüche würden entfallen, ohne dass ein Glied abgeht. Darum **nicht gebaut**.
+## [0.16.0] - 11.12.2026
+
+Kevins „Weg H“ (11.12.2026): Code-Höhle am Fahrzeug-Wurf der Gore-Entscheidung – schnelles Rammen soll sichtbar ein
+ganzes Glied abtrennen, Brüche sollen weiter vorkommen, Kugeln bleiben unverändert. Vorprüfung im Maschinencode:
+recherche-quetsch-stufen.md, „15. Lesung“. Der zuerst geplante 1-Byte-Patch `fahrzeug_wurf_abriss` wurde nicht gebaut
+(14. Lesung: die Waffenklassen-Kürzung hätte die Stücke gestrichen).
+
+### Hinzugefügt
+
+- `fahrzeug_wurf_glied=halb|1|0` (Standard `halb`) [eigene Loesung]: zweite Code-Höhle, hinter der Waffenklassen-Kürzung
+  (0x1426D8BE8, 9 Byte `65 48 8B 0C 25 58 00 00 00` → `jmp` + 4 NOP). Hat die Teile-Maske eines Ereignisses ein
+  Bruch-Bit (Stück 0xF..0x16 – das setzt in dieser Funktion nur der gewonnene Fahrzeug-Wurf) und ist die Waffe eine der
+  drei Aufprall-„Waffen“ (CEF2385B / 2335D2E1 / 4C9EF866, derselbe Vergleich wie im Spiel bei 0x1426E0055), setzt die
+  Höhle die drei Stücke dieses Glieds (0xF/0x10 → 3,4,5 · 0x11/0x12 → 6,7,8 · 0x13/0x14 → 9,10,11 · 0x15/0x16 →
+  12,13,14) und löscht die Bruch-Bits. `halb`: jedes zweite Ereignis bleibt ein Bruch. Die Höhle benutzt nur rcx
+  und die Flags (beides an der Stelle frei), ruft nichts auf und fasst den Stack nicht an; die Spielfigur ist
+  ausgenommen. Bausteine wie die v0.14-Höhle (Speicher in ±2 GB, Signatur genau 1 Treffer + Original-Bytes, Threads
+  angehalten beim Schreiben, Rückbau beim Entladen). Die Höhlen-Bytes wurden vor dem Bau zurückgelesen und in einem
+  Test-Rahmen ausgeführt (19 Fälle).
+- `fahrzeug_abriss_ab_kmh=60` (0 = keine Grenze): die Höhle wirkt nur, solange das Plugin ein Byte „scharf“ setzt –
+  höchstes Tempo des eigenen Fahrzeugs in den letzten 2 s über der Grenze. Darunter bleibt alles Original (Bruch).
+- Messung (schließt die Messlücke aus der 14. Lesung): `teile-neu` auch für die ersten Bits eines bis dahin unverletzten
+  NPC (`basis=null(maske_vorher_unlesbar)`; `basis=erstsicht`, wenn der NPC die Bits beim ersten Blick schon hatte);
+  jede `teile-neu`-Zeile kommt 0,5 s später und nennt `verwalter_knochen=vorher->nachher (gestiegen|gleich)`,
+  `wurf_hoehle=abriss|bruch|unter_tempo|keine|aus` und `wurf_fenster=+a/+b/+u`.
+- `bilanz-fahrzeug` mit `erstbits= erstsicht= verwalter_mehr= abschnitt_mit_wurf_abriss=` und den Höhlen-Zählern
+  `wurf_durchlauf= wurf_abriss= wurf_bruch= wurf_unter_tempo= wurf_spieler= scharf=`.
+- Startzeile `fahrzeug-wurf-glied: an (halb|immer), …+0x26D8BE8 hoehle bei …, ab NN km/h, …`.
 
 ### Geändert
 
-- STAND.md: Ergebnis des Laufs v0.15.0 (Rammen = Fahrzeug-Wurf, Rad = Quetsch-Stufen), Begründung „v0.16.0 nicht
-  gebaut“, mögliche Wege (M/H/K/S).
-- recherche-quetsch-stufen.md: 14. Lesung angehängt (Tag-Tabelle Modus 0 / Modus 1, Weg hinter dem Fahrzeug-Wurf,
-  Messlücke bei den ersten Bits eines NPC).
+- Standard `fahrzeug_x3=1` (war 0 seit v0.15; `fahrzeug_wurf=voll` wie bisher): der Fahrzeug-Wurf ist dann immer
+  gewonnen. Grund: mit den 25 % des Originals hatten im Lauf v0.15 zwei von fünf gerammten NPCs keinen einzigen
+  gewonnenen Wurf – für „praktisch immer“ zu wenig. Preis: auch unter der Tempo-Grenze dann bei jedem solchen Treffer
+  ein Bruch. Eine vorhandene ini gilt weiter (dort steht `fahrzeug_x3=0`). `fahrzeug_immer` bleibt 0.
+- `aufprall-ergebnis` wird jetzt auch gemessen, wenn die Maske vor dem Stempel nicht lesbar war (zählt als 0).
+- Der Verwalter wird für die Messung je 250-ms-Takt nur noch einmal gelesen, nicht je NPC.
+
+### Unverändert
+
+- Granaten-Teil (v0.14: `explosion_mehrere_glieder`, `explosion_ansatz`) und der Quetsch-/Rad-Weg.
 
 ## [0.15.0] - 11.12.2026
 

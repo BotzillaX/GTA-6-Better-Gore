@@ -93,6 +93,24 @@
 //       stamp reset (comp+0xA60 = now - 500, 0x142D8CD1C) as a prepared tear (line "quetsch-ruecksetzer").
 //   (2) defaults back to the game's original for everything the runs showed to do nothing for ramming:
 //       fahrzeug_x3, fahrzeug_immer, fahrzeug_ganzes_glied, fahrzeug_aufprall = 0. The switches stay.
+//   v0.16 (Kevin 11.12.2026 after the v0.15 run 17:36-17:41: ramming = the vehicle roll of the gore decision, 7 new
+//   fracture bits without any crush trace; decision "Weg H": a code cave at that roll, fast ramming shall visibly take
+//   a whole limb, fractures shall still happen ("beides"), bullets unchanged). 14. / 15. Lesung
+//   (recherche-quetsch-stufen.md):
+//   (1) the roll (0x1426D8506 mode 1, side branch 0x1426D86DB) only sets fracture pieces 0xF..0x16; a section piece
+//       set there would be cut by the weapon-class cut 0x1426D8B90-0x1426D8BDD (only 3/6/9/12 survive for a non-blast
+//       weapon) -> the cave sits BEHIND the cut, at 0x1426D8BE8, where every way through the function joins again
+//       (0x1426D8BE2) before the mask goes to 0x1433A8E00 (the very call the grenade pieces of v0.14 take).
+//   (2) it recognises the vehicle roll by what only that roll leaves: a fracture bit in the mask R+0x60, and the
+//       impact "weapon" hash in [E+0x7C] (the game's own test 0x1426E0055). Then it ORs the three section pieces of
+//       the limb the fracture bit belongs to into the mask and drops the fracture bits (0xF/0x10 -> 3,4,5; 0x11/0x12
+//       -> 6,7,8; 0x13/0x14 -> 9,10,11; 0x15/0x16 -> 12,13,14: the same pairs share one ped tag in 0x1433A9730).
+//   (3) ini fahrzeug_wurf_glied=halb lets every second event stay a fracture (counter in the cave);
+//       fahrzeug_abriss_ab_kmh: the cave acts only while the plugin's "armed" byte is set = the player's vehicle was
+//       faster than that within the last 2 s. Below it everything stays the game's fracture.
+//   (4) measurement: "teile-neu" also for the first bits of a ped whose mask was not readable before, keeper bones
+//       before/after in that line, the cave's counters in "bilanz-fahrzeug".
+//   See "whole limb on the vehicle roll" below. [eigene Loesung]
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -143,6 +161,21 @@
 //         - the game's own sequence at 0x141700F81-0x141700F92; the call target is taken from that very call
 //     add pieces: or qword [rsp+0x140], mask - what the game's 0x141B77B50 does (0x1426D8B23-0x1426D8B30)
 //     VirtualProtect -> write -> restore + FlushInstructionCache - as for every other patch of this mod
+//   Limb cave at the vehicle roll v0.16 (ini fahrzeug_wurf_glied / fahrzeug_abriss_ab_kmh) [eigene Loesung], blocks:
+//     memory within +-2 GB, jmp rel32 + NOPs, threads stopped while writing, restore on unload - the v0.14 cave above
+//         (shvi trampoline.cpp, MinHook layout / Freeze pattern), in game since 11.12.2026 ("funktioniert eindeutig")
+//     site 0x1426D8BE8 `mov rcx, gs:[0x58]` (9 bytes, one instruction, nothing RIP-relative, no jump target inside;
+//         rcx is written by that very instruction, the flags are set anew at 0x1426D8BF5) - 15. Lesung
+//     "vehicle roll ran": fracture bits 0xF..0x16 in R+0x60 - set in this function only by 0x1426D8506 (mode 1) and
+//         0x1426D86DB (0x13 / 0x15), both behind the won vehicle roll (all callers of 0x1433A8D00 / 0x141B77B50 read)
+//     impact weapon: cmp [E+0x7C] with CEF2385B / 2335D2E1 / 4C9EF866 - the game's own test 0x1426E0055-0x1426E0071
+//         (its 0x140019DA0 only copies the hash); E = [rsp+0x48] (0x1426D7D93, one writer)
+//     add pieces: or qword [rsp+0x140], mask - the inline form of the game's 0x141B77B50, as in the v0.14 cave
+//     limb of a fracture piece: tag pairs in 0x1433A9730 (0x1433A996D-0x1433A9A37) and the bone tests
+//         0x1426D8D6D-0x1426D9733 (12. Lesung)
+//     ped of the decision: [rsp+0x58] (0x1426D7FAE, one writer; the game reloads r13 from it at 0x1426D8CD9 and reads
+//         the id at +0x9C) = shvi entity_ptr - the player's own ped is skipped like in the v0.14 cave
+//     speed: GET_VEHICLE_PED_IS_USING + GET_ENTITY_SPEED, highest value of the last 2 s - the vehicle lab (v0.11)
 //   Impact lab v0.13 (read only):
 //     gore keeper V = [0x14AB56D88], entries [V+0x10], count u16 [V+0x18], 0x38 bytes each: +0 ped pointer, +0xC bone
 //         count (u32), +0x10 bone list, +0x28 part mask (u64)       - recherche-aufprall-anzeige.md (11. Lesung): read
@@ -202,7 +235,7 @@ struct Settings {
     float boomFactor = 8.0f;    // gore_explosion: gore counter gain of throwables / heavy weapons (1 = game original)
     float boomRange = 3.0f;     // explosion_reichweite: stage limits of explosion tables x this (1 = game original)
     float boomChance = 2.0f;    // explosion_chance: stage chances of explosion tables x this, at most 1.0
-    bool carX3 = false;         // fahrzeug_x3: change the game's vehicle limb roll at all (0 = game original; default off since v0.15)
+    bool carX3 = true;          // fahrzeug_x3: change the game's vehicle limb roll at all (0 = game original; default on again since v0.16)
     bool carFull = true;        // fahrzeug_wurf: voll = roll always won (x30.5), 3 = x3.05 like v0.9
     bool carAlways = false;     // fahrzeug_immer: vehicle chance also for peds still standing when hit (default off since v0.15)
     bool carImpact = false;     // fahrzeug_aufprall: the collision's own limb tear also for peds still standing (v0.11; default off since v0.15)
@@ -220,6 +253,8 @@ struct Settings {
     bool caveAllPieces = true;  // explosion_glied_teile: alle = all three pieces of a limb, ansatz = only the piece next to the body
     bool blastAttach = true;    // explosion_ansatz: blast-class weapons may tear the pieces next to the body (5/8/11/14) (v0.14)
     bool blastLab = true;       // messung_explosion: one line per blast and ped nearby (v0.13, needs log=1)
+    int rollLimb = 2;           // fahrzeug_wurf_glied: 0 = game original, 1 = always the whole limb, 2 = halb (every second event stays a fracture) (v0.16)
+    int rollKmh = 60;           // fahrzeug_abriss_ab_kmh: the cave acts only above this player-vehicle speed, 0 = no limit (v0.16)
 };
 Settings g_set;
 
@@ -253,16 +288,24 @@ void ReadIni(const std::string& path) {
              "# Explosionen: Reichweite der Gore-Stufen mal X und Chance je Stufe mal X (hoechstens 100 %). 1 = Original.\n"
              "explosion_reichweite=3\n"
              "explosion_chance=2\n"
-             "# Fahrzeuge (Rammen): seit v0.15 stehen alle vier Fahrzeug-Schalter auf 0 = Originalspiel. Die Laeufe vom 11.12.\n"
-             "# haben gezeigt: sie trennen beim Anfahren kein Glied ab (nur offene Brueche, und die kommen vom Spiel selbst).\n"
-             "# fahrzeug_x3=1: der Abriss-Wurf des Spiels wird leichter gemacht. 0 = Wurf wie im Original (Chance 25 %).\n"
-             "fahrzeug_x3=0\n"
+             "# Fahrzeuge (Rammen), v0.16: beim Rammen wuerfelt das Spiel je Treffer an einem NPC am Boden (Chance 25 %) und\n"
+             "# setzt dann nur einen offenen Bruch. fahrzeug_wurf_glied macht aus diesem Bruch ein ganzes Glied ab:\n"
+             "# halb = jedes zweite Ereignis bleibt ein Bruch (Standard, \"beides\"), 1 = immer ganzes Glied, 0 = Original.\n"
+             "fahrzeug_wurf_glied=halb\n"
+             "# fahrzeug_abriss_ab_kmh: das Glied geht nur ab, wenn das eigene Fahrzeug in den letzten 2 Sekunden schneller\n"
+             "# war als dieser Wert. Darunter bleibt es beim Bruch wie im Original. 0 = keine Tempo-Grenze.\n"
+             "fahrzeug_abriss_ab_kmh=60\n"
+             "# fahrzeug_x3=1: der Wurf des Spiels wird leichter gemacht (siehe fahrzeug_wurf). 0 = Wurf wie im Original\n"
+             "# (Chance 25 % je Treffer). Preis von 1: auch unter der Tempo-Grenze gibt es dann bei jedem solchen Treffer\n"
+             "# einen Bruch statt nur bei jedem vierten.\n"
+             "fahrzeug_x3=1\n"
              "# fahrzeug_wurf=voll: der Wurf gelingt immer (100 %), =3: dreimal so leicht wie im Original (76 %).\n"
              "# Gilt nur, wenn fahrzeug_x3=1.\n"
              "fahrzeug_wurf=voll\n"
              "# fahrzeug_immer=1: der Wurf gilt auch, wenn der NPC beim Aufprall noch steht oder laeuft (Anfahren).\n"
-             "# 0 = wie im Original: nur wenn er schon am Boden liegt. Abgerissen wird weiter nur bei toedlichem Aufprall.\n"
+             "# 0 = wie im Original: nur wenn er schon am Boden liegt (beim Rammen ist er das nach dem ersten Kontakt).\n"
              "fahrzeug_immer=0\n"
+             "# Die naechsten zwei Schalter (v0.11 / v0.12) haben beim Rammen nie ein Glied abgetrennt und stehen auf 0.\n"
              "# fahrzeug_aufprall=1: der Abriss, den das Spiel beim Zusammenstoss selbst vorbereitet, wird auch ausgefuehrt,\n"
              "# wenn der NPC beim Aufprall noch steht oder laeuft (v0.11). 0 = wie im Original: nur wenn er schon am Boden liegt.\n"
              "fahrzeug_aufprall=0\n"
@@ -337,6 +380,11 @@ void ReadIni(const std::string& path) {
         }
         else if (line.rfind("explosion_glied_teile=", 0) == 0) g_set.caveAllPieces = line.substr(22, 2) != "an";  // "ansatz"
         else if (line.rfind("explosion_ansatz=", 0) == 0) g_set.blastAttach = line.substr(17, 1) != "0";
+        else if (line.rfind("fahrzeug_wurf_glied=", 0) == 0) {
+            const std::string v = line.substr(20, 1);  // "0", "1" (or "i"mmer), "h"alb
+            g_set.rollLimb = v == "0" ? 0 : v == "h" ? 2 : 1;
+        }
+        else if (line.rfind("fahrzeug_abriss_ab_kmh=", 0) == 0) g_set.rollKmh = std::atoi(line.c_str() + 23);
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
     g_set.boomFactor = clampFactor(g_set.boomFactor);
@@ -345,6 +393,7 @@ void ReadIni(const std::string& path) {
     g_set.boomChance = (g_set.boomChance > 0.0f && g_set.boomChance <= 10.0f) ? g_set.boomChance : 1.0f;
     if (g_set.windowS < -1) g_set.windowS = -1;
     if (g_set.windowS > 2000000) g_set.windowS = -1;  // > ~23 days: same as no limit
+    if (g_set.rollKmh < 0 || g_set.rollKmh > 1000) g_set.rollKmh = 60;
 }
 
 // ---------------------------------------------------------------- the corpse window patch
@@ -616,6 +665,7 @@ constexpr std::uint64_t kLimbAll[4] = {0x38, 0x1C0, 0xE00, 0x7000};             
 constexpr std::uint64_t kLimbAttach[4] = {1ull << 5, 1ull << 8, 1ull << 11, 1ull << 14};        // only the piece next to the body
 std::uint8_t* g_caveSite = nullptr;
 std::uint8_t* g_cave = nullptr;
+std::uint8_t* g_roll = nullptr;  // v0.16: the second cave (vehicle roll), see "whole limb on the vehicle roll"
 bool g_caveAlt = false;  // wechsel: 0x05 / 0x0A in turn, moved on by the blast tracker
 int g_caveNow = 0;       // limb bits the cave adds right now (0 = cave not in)
 
@@ -668,7 +718,7 @@ std::uint8_t* AllocNear(const std::uint8_t* nearAt) {
 }
 
 // Writes n (<= 16) code bytes at `at` while every other thread of the process is stopped; gives up (false, nothing
-// written) if after 20 tries a thread still stands inside [busyLo, busyHi) or inside the cave. No heap use and no log
+// written) if after 20 tries a thread still stands inside [busyLo, busyHi) or inside a cave. No heap use and no log
 // between suspend and resume (a stopped thread may hold the heap lock).
 bool WriteCodeStopped(std::uint8_t* at, const std::uint8_t* bytes, std::size_t n, const std::uint8_t* busyLo,
                       const std::uint8_t* busyHi, DWORD* error) {
@@ -694,7 +744,9 @@ bool WriteCodeStopped(std::uint8_t* at, const std::uint8_t* bytes, std::size_t n
             ctx.ContextFlags = CONTEXT_CONTROL;
             if (!GetThreadContext(h, &ctx)) continue;
             const auto ip = reinterpret_cast<const std::uint8_t*>(ctx.Rip);
-            if ((ip >= busyLo && ip < busyHi) || (g_cave && ip >= g_cave && ip < g_cave + kCaveSize)) busy = true;
+            if ((ip >= busyLo && ip < busyHi) || (g_cave && ip >= g_cave && ip < g_cave + kCaveSize) ||
+                (g_roll && ip >= g_roll && ip < g_roll + kCaveSize))
+                busy = true;
         }
         if (!busy) {
             DWORD old = 0, dummy = 0;
@@ -1036,6 +1088,207 @@ void RestoreCarWhole() {
     const std::int32_t ours = g_carWhole.original + (g_set.carWhole == 2 ? kCarWholeMoveAll : kCarWholeMoveHalf);
     if (ReadImm(g_carWhole.imm) == ours) WriteImm(g_carWhole.imm, g_carWhole.original);  // only if still ours
     g_carWhole.imm = nullptr;
+}
+
+// ---------------------------------------------------------------- whole limb on the vehicle roll (v0.16, ini fahrzeug_wurf_glied)
+// Read 11.12.2026 (recherche-quetsch-stufen.md "14. Lesung" + "15. Lesung"). Gore decision 0x1426D7BA0:
+//   0x1426D8260  call 0x1426DFFE0 -> p (0 for every weapon but CEF2385B / 2335D2E1 / 4C9EF866) ; roll ; lost -> 0x1426D86E0
+//   0x1426D8506  call 0x1433A8D00(R, part, 0, mode 1)      -> fracture piece 0xF..0x16 of the hit part   } only these two
+//   0x1426D86DB  call 0x141B77B50(R, 0x13 or 0x15)         -> same for parts with tag 0x169C62D9         } set such bits
+//   0x1426D86E0  [rsp+0x50] == 0 -> 0x1426D873F -> 0x1426D8BE2 ; else counter way -> ... -> 0x1426D8B90
+//   0x1426D8B90  weapon-class cut: a non-blast weapon keeps only 3/6/9/12 of the section pieces (bits 0xF.. stay)
+//   0x1426D8BE2  mov eax,[rip+x]              <- every way joins here (targets: 0x1426D8741, 0x1426D8BCF, fall through)
+//   0x1426D8BE8  mov rcx,gs:[0x58]            <- 9 bytes, replaced by jmp cave + 4 nop
+//   0x1426D8BF1  mov rax,[rcx+rax*8] ; cmp byte [rax+8],0 ; ... ; 0x1426D8CD4 / 0x1426D8F4x call 0x1433A8E00(keeper, R)
+// Between 0x1426D8BE2 and the call nothing writes the mask (all uses of rsp+0xE0 / rsp+0x140 in the function listed).
+// The cave: fracture bit in [rsp+0x140]? impact weapon in [[rsp+0x48]+0x7C]? not the player's ped ([rsp+0x58])? armed
+// (speed)? not the "stays a fracture" turn of halb? -> OR the three section pieces of every limb that has a fracture
+// bit into the mask and clear the fracture bits. Then the replaced instruction and back to 0x1426D8BF1.
+// State: the cave uses rcx and the flags only. rcx is written by the replaced instruction itself (run last), the flags
+// are dead (next reader is behind `cmp byte [rax+8],0` at 0x1426D8BF5), rax (TLS index from 0x1426D8BE2) is not
+// touched, no call, no stack use. No jump of the game targets 0x1426D8BE9-0x1426D8BF0 (all rel32 of the executable
+// sections, the function's rel8 and "no indirect jump in the function" checked), the 9 bytes are not RIP-relative.
+// What 0x1433A8E00 does with the pieces is the grenade way of v0.14 (same call, same R): every bit is checked on its
+// own (ped tags, part data, "bones still on"), a refused bit does not disturb the others.
+// The cave page holds its own counters and switches and refers to nothing in this plugin: it stays valid without us.
+constexpr const char* kSigRollCave =
+    "48 8D 8C 24 E0 00 00 00 48 23 51 60 E8 ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 65 48 8B 0C 25 58 00 00 00 48 8B 04 C1 80 B8 08 00 "
+    "00 00 00 75 05 E8";
+constexpr int kRollSiteOffset = 23;  // 0x1426D8BE8 inside the signature (which starts at 0x1426D8BD1)
+constexpr std::uint8_t kRollOriginal[9] = {0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00};  // mov rcx, gs:[0x58]
+// the game's own "is this an impact weapon" test inside 0x1426DFFE0: mov ecx,edi ; mov rdx,rbx ; call <copy> ;
+// mov eax,[rbx] ; cmp eax,CEF2385B ; je ; cmp eax,2335D2E1 ; jne ; ... ; cmp eax,4C9EF866. <copy> must be `mov [rdx],ecx ; ret`.
+constexpr const char* kSigRollWeapons =
+    "89 F9 48 89 DA E8 ?? ?? ?? ?? 8B 03 3D 5B 38 F2 CE 74 07 3D E1 D2 35 23 75 0E 4D 85 F6 75 ?? C5 F8 57 C0 E9 ?? ?? ?? ?? 3D "
+    "66 F8 9E 4C";
+constexpr std::uint8_t kRollCopyHead[3] = {0x89, 0x0A, 0xC3};
+// data behind the code (code < 0x200)
+constexpr std::size_t kRollCode = 0x200, kRollPass = 0x200, kRollTear = 0x208, kRollBreak = 0x210, kRollSlow = 0x218,
+                      kRollMe = 0x220, kRollToggle = 0x228, kRollPlayer = 0x230, kRollArmed = 0x238, kRollHalf = 0x239;
+std::uint8_t* g_rollSite = nullptr;
+
+// <roll-cave-emitter>  (pure function: bytes of the cave for a cave at `cave` that returns to `back`; checked offline
+// by disassembling and by running it against a test frame before v0.16.0 was built)
+std::size_t EmitRollCave(std::uint8_t* code, std::size_t cap, std::int64_t cave, std::int64_t back) {
+    enum { kOut, kVeh, kTearIt, kBreakIt, kSlowIt, kMeIt, kLabels };
+    std::size_t n = 0, label[kLabels] = {}, fixAt[16] = {};
+    int fixTo[16] = {}, fixes = 0;
+    auto put = [&](std::initializer_list<int> b) {
+        for (int x : b) {
+            if (n < cap) code[n] = static_cast<std::uint8_t>(x);
+            ++n;
+        }
+    };
+    auto put32 = [&](std::int64_t v) {
+        const auto d = static_cast<std::int32_t>(v);
+        if (n + 4 <= cap) std::memcpy(code + n, &d, 4);
+        n += 4;
+    };
+    // disp32 of a RIP-relative operand; `tail` = bytes of the instruction behind the disp32 (an imm8)
+    auto data = [&](std::size_t off, int tail) { put32(static_cast<std::int64_t>(off) - static_cast<std::int64_t>(n + 4 + static_cast<std::size_t>(tail))); };
+    auto jump = [&](std::initializer_list<int> op, int to) {  // rel32 jump to a label, patched at the end
+        put(op);
+        fixAt[fixes] = n, fixTo[fixes] = to, ++fixes;
+        n += 4;
+    };
+    auto count = [&](std::size_t off) { put({0xF0, 0x48, 0xFF, 0x05}), data(off, 0); };  // lock inc qword [counter]
+    auto limb = [&](std::uint32_t fracture, std::uint32_t pieces) {
+        put({0xF7, 0xC1}), put32(fracture);                                  // test ecx, fracture bits of this limb
+        put({0x74, 0x0C});                                                   // jz +12 (over the or)
+        put({0x48, 0x81, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00}), put32(pieces);  // or qword [rsp+0x140], pieces
+    };
+    put({0x48, 0x8B, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00});  // mov rcx,[rsp+0x140]      the piece mask R+0x60
+    put({0xF7, 0xC1}), put32(0x7F8000);                     // test ecx,0x7F8000        fracture pieces 0xF..0x16
+    jump({0x0F, 0x84}, kOut);                               // jz out
+    put({0x48, 0x8B, 0x4C, 0x24, 0x48});                    // mov rcx,[rsp+0x48]       E (weapon at +0x7C)
+    put({0x81, 0x79, 0x7C}), put32(0x2335D2E1);             // cmp dword [rcx+0x7C],2335D2E1
+    jump({0x0F, 0x84}, kVeh);
+    put({0x81, 0x79, 0x7C}), put32(0xCEF2385B);             // cmp dword [rcx+0x7C],CEF2385B
+    jump({0x0F, 0x84}, kVeh);
+    put({0x81, 0x79, 0x7C}), put32(0x4C9EF866);             // cmp dword [rcx+0x7C],4C9EF866
+    jump({0x0F, 0x85}, kOut);                               // jne out
+    label[kVeh] = n;
+    count(kRollPass);                                       // lock inc [passes]
+    put({0x48, 0x8B, 0x4C, 0x24, 0x58});                    // mov rcx,[rsp+0x58]       the ped
+    put({0x48, 0x3B, 0x0D}), data(kRollPlayer, 0);          // cmp rcx,[player]
+    jump({0x0F, 0x84}, kMeIt);                              // je: never on the player's own ped
+    put({0x80, 0x3D}), data(kRollArmed, 1), put({0x00});    // cmp byte [armed],0
+    jump({0x0F, 0x84}, kSlowIt);                            // je: below the speed limit
+    put({0x80, 0x3D}), data(kRollHalf, 1), put({0x00});     // cmp byte [half],0
+    jump({0x0F, 0x84}, kTearIt);                            // je: mode "always"
+    put({0xF0, 0x48, 0x0F, 0xBA, 0x3D}), data(kRollToggle, 1), put({0x00});  // lock btc qword [toggle],0 (CF = old bit)
+    jump({0x0F, 0x82}, kBreakIt);                           // jc: every second event stays a fracture
+    label[kTearIt] = n;
+    count(kRollTear);
+    put({0x48, 0x8B, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00});  // mov rcx,[rsp+0x140]
+    limb(0x018000, 0x38);                                   // 0xF / 0x10  -> 3,4,5     left arm
+    limb(0x060000, 0x1C0);                                  // 0x11 / 0x12 -> 6,7,8     right arm
+    limb(0x180000, 0xE00);                                  // 0x13 / 0x14 -> 9,10,11   left leg
+    limb(0x600000, 0x7000);                                 // 0x15 / 0x16 -> 12,13,14  right leg
+    put({0x48, 0x81, 0xA4, 0x24, 0x40, 0x01, 0x00, 0x00}), put32(static_cast<std::int32_t>(0xFF807FFFu));  // and qword [rsp+0x140],~0x7F8000
+    jump({0xE9}, kOut);
+    label[kBreakIt] = n;
+    count(kRollBreak);
+    jump({0xE9}, kOut);
+    label[kSlowIt] = n;
+    count(kRollSlow);
+    jump({0xE9}, kOut);
+    label[kMeIt] = n;
+    count(kRollMe);
+    label[kOut] = n;
+    for (std::uint8_t b : kRollOriginal) put({b});           // mov rcx,gs:[0x58]
+    put({0xE9}), put32(back - (cave + static_cast<std::int64_t>(n) + 4));  // jmp 0x1426D8BF1
+    for (int i = 0; i < fixes; ++i) {
+        const auto d = static_cast<std::int32_t>(static_cast<std::int64_t>(label[fixTo[i]]) - static_cast<std::int64_t>(fixAt[i] + 4));
+        if (fixAt[i] + 4 <= cap) std::memcpy(code + fixAt[i], &d, 4);
+    }
+    return n;  // > cap = did not fit, nothing usable
+}
+// </roll-cave-emitter>
+
+std::uint64_t RollCount(std::size_t off) {
+    return g_roll ? static_cast<std::uint64_t>(*reinterpret_cast<volatile LONG64*>(g_roll + off)) : 0;
+}
+// same pointer and same reason as SetCavePlayer: the cave leaves the player's own ped to the game
+void SetRollPlayer(const Ref& me) {
+    if (!g_roll) return;
+    InterlockedExchange64(reinterpret_cast<volatile LONG64*>(g_roll + kRollPlayer),
+                          static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(shvi::entity_ptr(me))));
+}
+bool g_rollArmed = false;
+void SetRollArmed(bool on) {  // one byte the cave reads with `cmp byte [armed], 0`
+    if (!g_roll) return;
+    g_rollArmed = on;
+    *reinterpret_cast<volatile std::uint8_t*>(g_roll + kRollArmed) = on ? 1 : 0;
+}
+
+void ApplyRollCave() {
+    std::uint8_t* hit = nullptr;
+    int hits = FindSig(kSigRollCave, &hit);
+    if (hits != 1) return Log("fahrzeug-wurf-glied: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* site = hit + kRollSiteOffset;
+    if (std::memcmp(site, kRollOriginal, sizeof(kRollOriginal)) != 0)
+        return Log("fahrzeug-wurf-glied: FEHLER die 9 bytes an %ls+0x%llX sind nicht das original - nichts geaendert", g_mod.name,
+                   static_cast<unsigned long long>(site - g_mod.base));
+    std::uint8_t* weapons = nullptr;
+    hits = FindSig(kSigRollWeapons, &weapons);
+    if (hits != 1) return Log("fahrzeug-wurf-glied: FEHLER aufprall-waffen-signatur %d mal gefunden - nichts geaendert", hits);
+    if (std::memcmp(RipTarget(weapons + 6, 4), kRollCopyHead, sizeof(kRollCopyHead)) != 0)
+        return Log("fahrzeug-wurf-glied: FEHLER die waffen-abfrage des spiels vergleicht nicht den rohen hash - nichts geaendert");
+    std::uint8_t* cave = AllocNear(site);
+    if (!cave) return Log("fahrzeug-wurf-glied: FEHLER kein freier speicher in +-2 GB um die stelle - nichts geaendert");
+    std::uint8_t code[kRollCode] = {};
+    const std::size_t n = EmitRollCave(code, sizeof(code), reinterpret_cast<std::int64_t>(cave), reinterpret_cast<std::int64_t>(site) + 9);
+    if (n > sizeof(code)) {
+        VirtualFree(cave, 0, MEM_RELEASE);
+        return Log("fahrzeug-wurf-glied: FEHLER hoehle zu gross (%zu bytes) - nichts geaendert", n);
+    }
+    std::memcpy(cave, code, sizeof(code));
+    cave[kRollHalf] = g_set.rollLimb == 2 ? 1 : 0;
+    cave[kRollArmed] = g_set.rollKmh <= 0 ? 1 : 0;  // with a speed limit: unarmed until the plugin has seen the speed
+    FlushInstructionCache(GetCurrentProcess(), cave, kCaveSize);
+
+    std::uint8_t jump[9] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90};
+    const auto d = static_cast<std::int32_t>(cave - (site + 5));
+    std::memcpy(jump + 1, &d, 4);
+    DWORD error = 0;
+    if (!WriteCodeStopped(site, jump, sizeof(jump), site + 1, site + 9, &error)) {
+        VirtualFree(cave, 0, MEM_RELEASE);  // nothing points at it
+        return Log("fahrzeug-wurf-glied: FEHLER schreiben nicht moeglich (%s %lu) - nichts geaendert",
+                   error ? "VirtualProtect" : "ein thread stand 20 mal in der stelle", error);
+    }
+    g_roll = cave;
+    g_rollSite = site;
+    g_rollArmed = g_set.rollKmh <= 0;
+    char speed[48];
+    if (g_set.rollKmh > 0) std::snprintf(speed, sizeof(speed), "ab %d km/h", g_set.rollKmh);
+    else std::snprintf(speed, sizeof(speed), "ohne tempo-grenze");
+    Log("fahrzeug-wurf-glied: an (%s), %ls+0x%llX hoehle bei %p (%zu bytes), %s, bruch-stueck 0xF..0x16 -> alle drei stuecke des "
+        "glieds, aufprall-waffen-abfrage %ls+0x%llX, gelesen %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+        g_set.rollLimb == 2 ? "halb" : "immer", g_mod.name, static_cast<unsigned long long>(site - g_mod.base),
+        static_cast<void*>(cave), n, speed, g_mod.name, static_cast<unsigned long long>(weapons - g_mod.base), site[0], site[1],
+        site[2], site[3], site[4], site[5], site[6], site[7], site[8]);
+}
+
+void RestoreRollCave() {
+    if (!g_rollSite) return;
+    std::uint8_t jump[5] = {0xE9, 0, 0, 0, 0};
+    const auto d = static_cast<std::int32_t>(g_roll - (g_rollSite + 5));
+    std::memcpy(jump + 1, &d, 4);
+    DWORD error = 0;
+    // as RestoreCave: only if the jump is still ours; the page is freed only after the original is back and a second
+    // stopped pass found no thread inside it (the cave calls nothing, a thread is in it for a few instructions only)
+    const bool ours = std::memcmp(g_rollSite, jump, 5) == 0;
+    std::uint8_t* cave = g_roll;
+    if (ours && WriteCodeStopped(g_rollSite, kRollOriginal, sizeof(kRollOriginal), g_rollSite + 1, g_rollSite + 9, &error)) {
+        Sleep(50);
+        if (WriteCodeStopped(g_rollSite, kRollOriginal, sizeof(kRollOriginal), g_rollSite + 1, g_rollSite + 9, &error)) {
+            g_roll = nullptr;
+            VirtualFree(cave, 0, MEM_RELEASE);
+        }
+    }  // else: the jump stays and so does the cave (it needs nothing from this plugin)
+    g_rollSite = nullptr;
+    g_roll = nullptr;
 }
 
 // ---------------------------------------------------------------- gore strength per weapon class
@@ -1409,19 +1662,29 @@ struct KeeperInfo {
     std::uint32_t bones = 0;
     std::uint64_t mask = 0;
 };
-KeeperInfo Keeper(const Ref& ped) {
+// v0.16: perTick = the caller runs once per ped in the 250-ms tick (teile-neu); then the table is read once per tick
+// (g_keeperEpoch) instead of once per ped. Every other caller reads fresh.
+std::uint32_t g_keeperEpoch = 1;
+KeeperInfo Keeper(const Ref& ped, bool perTick = false) {
     KeeperInfo k;
     const auto p = reinterpret_cast<std::uintptr_t>(shvi::entity_ptr(ped));
-    std::uintptr_t V = 0, entries = 0;
-    std::uint16_t count = 0;
-    if (!p || !g_keeperGlobal || !RdOk(g_keeperGlobal, &V) || !V || !RdOk(V + 0x10, &entries) || !RdOk(V + 0x18, &count)) return k;
-    if (count > 4096 || (count && !entries)) return k;
     static std::vector<std::uint8_t> buf;
-    buf.resize(static_cast<std::size_t>(count) * 0x38);
-    SIZE_T got = 0;
-    if (count && (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(entries), buf.data(), buf.size(), &got) ||
-                  got != buf.size()))
-        return k;
+    static std::uint32_t epoch = 0;  // tick the buffer was read in (0 = read for one caller only)
+    static bool ok = false;
+    static std::uint16_t count = 0;
+    if (!perTick || epoch != g_keeperEpoch) {
+        ok = false;
+        epoch = perTick ? g_keeperEpoch : 0;
+        std::uintptr_t V = 0, entries = 0;
+        if (g_keeperGlobal && RdOk(g_keeperGlobal, &V) && V && RdOk(V + 0x10, &entries) && RdOk(V + 0x18, &count) && count <= 4096 &&
+            (!count || entries)) {
+            buf.resize(static_cast<std::size_t>(count) * 0x38);
+            SIZE_T got = 0;
+            ok = !count || (ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(entries), buf.data(), buf.size(), &got) &&
+                            got == buf.size());
+        }
+    }
+    if (!p || !ok) return k;
     k.known = true;
     for (std::size_t i = 0; i < count; ++i) {
         const std::uint8_t* e = buf.data() + i * 0x38;
@@ -1488,6 +1751,19 @@ CrushInfo Crush(std::uintptr_t C) {
 }
 int g_resets = 0, g_crushLines = 0, g_crushBreaks = 0, g_crushGone = 0;
 int g_newLines = 0, g_newLimb = 0, g_newSection = 0, g_traceCrush = 0, g_traceStamp = 0, g_traceNone = 0;
+int g_newFirst = 0, g_newSight = 0, g_newKeeper = 0, g_newRollTear = 0;  // v0.16: first bits / first sight / keeper grew / with a cave tear
+// v0.16: what the vehicle-roll cave counted in this tick and the one before (tear, fracture kept by "halb", below the
+// speed limit) - the piece bits of an event show up one tick later at the latest. All peds together, like the blast window.
+std::uint64_t g_rollSeen[3] = {}, g_rollLast[3] = {}, g_rollWin[3] = {};
+void RollTick() {
+    const std::uint64_t cur[3] = {RollCount(kRollTear), RollCount(kRollBreak), RollCount(kRollSlow)};
+    for (int i = 0; i < 3; ++i) {
+        const std::uint64_t d = cur[i] - g_rollSeen[i];
+        g_rollWin[i] = d + g_rollLast[i];
+        g_rollLast[i] = d;
+        g_rollSeen[i] = cur[i];
+    }
+}
 std::uint32_t g_anyBlastMs = 0;  // last blast the tracker saw (trace for "teile-neu")
 std::uint32_t g_lastShotMs = 0;  // last shot of the player (OnShot)
 
@@ -1508,6 +1784,14 @@ float SpeedKmh(std::uint32_t now) {
     return best;
 }
 
+// v0.16: the vehicle-roll cave acts only while this is set = the player's vehicle (or the player on foot) was faster
+// than fahrzeug_abriss_ab_kmh within the last 2 s. One byte in the cave page; no log line (it flips at every start).
+void ArmRoll(std::uint32_t now) {
+    if (!g_roll || g_set.rollKmh <= 0) return;  // no limit: armed since ApplyRollCave
+    const bool on = SpeedKmh(now) >= static_cast<float>(g_set.rollKmh);
+    if (on != g_rollArmed) SetRollArmed(on);
+}
+
 struct Probe {
     Ref ped{};
     std::uint32_t stamp = 0, seenMs = 0, tearMs = 0;
@@ -1524,8 +1808,28 @@ struct Probe {
     int qEntries = 0, qMarks = 0, qPart = -1;
     float qLast = -1.0f, qMax = -1.0f, qLogged = -1.0f;
     std::uint32_t qLineMs = 0, qBreakMs = 0, qGoneMs = 0, resetMs = 0;
+    // v0.16: last mask that was readable (an unhurt ped has none), keeper bones at the last tick, and the "teile-neu"
+    // line that waits 500 ms for the keeper (the worker enters the bones after the mask bit is booked)
+    bool maskEver = false, pendOpen = false;
+    std::uint64_t maskLast = 0;
+    int kBones = -1, pendBones = -1;
+    std::uint32_t pendMs = 0;
+    char pend[640] = {};
 };
 std::vector<Probe> g_probes;
+
+// v0.16: writes the waiting "teile-neu" line with the keeper bones before -> now. "gestiegen" = the game entered bones
+// for this ped = a piece was really taken off (11. Lesung: the mask bit alone only says "booked").
+void FlushNew(Probe* pr, std::uint32_t now) {
+    if (!pr->pendOpen) return;
+    pr->pendOpen = false;
+    const KeeperInfo k = Keeper(pr->ped, true);
+    if (!k.known) return Log("%s verwalter=unbekannt nach_ms=%u", pr->pend, now - pr->pendMs);
+    const bool more = static_cast<int>(k.bones) > (pr->pendBones > 0 ? pr->pendBones : 0);
+    if (more) ++g_newKeeper;
+    Log("%s verwalter_knochen=%d->%u (%s) verwalter_maske=0x%llX%s nach_ms=%u", pr->pend, pr->pendBones, k.bones,
+        more ? "gestiegen" : "gleich", static_cast<unsigned long long>(k.mask), k.found ? "" : " (kein_eintrag)", now - pr->pendMs);
+}
 
 Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
     if (!g_carLab && !g_blastTrack) return nullptr;
@@ -1592,26 +1896,58 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
         }
         pr->qKnown = q.known;
         // every new piece bit, whoever set it, with the traces of the last second (the crush lab above ran first)
-        const std::uint64_t fresh = (partsOk && pr->partsKnown) ? parts & ~pr->parts : 0;
+        // v0.16 (14. Lesung, point 4): an unhurt ped has no readable mask, so its FIRST bits never showed up here. Now:
+        // compared with the last mask that was readable; none yet and the ped was seen before -> compared with 0
+        // (basis=null); first sight of a ped that already has bits -> one line with basis=erstsicht (not counted as new).
+        std::uint64_t fresh = 0;
+        const char* basis = "vorher";
+        if (partsOk) {
+            if (pr->maskEver) fresh = parts & ~pr->maskLast;
+            else if (pr->known) fresh = parts, basis = "null(maske_vorher_unlesbar)";
+            else fresh = parts, basis = "erstsicht";
+            pr->maskEver = true;
+            pr->maskLast = parts;
+        }
+        if (pr->pendOpen && (fresh || now - pr->pendMs >= 500)) FlushNew(pr, now);
         if (fresh) {
             const bool tCrush = pr->qBreakMs && now - pr->qBreakMs <= 1000, tGone = pr->qGoneMs && now - pr->qGoneMs <= 1000;
             const bool tStamp = newTear || (pr->tearMs && now - pr->tearMs <= 1500);
             const bool tReset = pr->resetMs && now - pr->resetMs <= 1500;
             const bool tBlast = g_anyBlastMs && now - g_anyBlastMs <= 1500, tShot = g_lastShotMs && now - g_lastShotMs <= 1000;
-            ++g_newLines;
-            if (fresh & kWholeLimbBits) ++g_newLimb;
-            if (fresh & kSectionBits) ++g_newSection;
-            if (tCrush || tGone) ++g_traceCrush;
-            if (tStamp) ++g_traceStamp;
-            if (!tCrush && !tGone && !tStamp && !tBlast && !tShot) ++g_traceNone;
-            Log("teile-neu ped=%s neu=0x%llX nr=%s klasse=%s spur=%s%s%s%s%s%s%s quetsch=%s wert_jetzt=%.1f merker=%d tempo=%.0f km/h "
-                "zustand=%d tot=%d dist=%.1f",
-                Id(p), static_cast<unsigned long long>(fresh), BitList(fresh), PartsClass(fresh), tCrush ? "quetsch_bruch " : "",
-                tGone ? "quetsch_eintrag_weg " : "", tStamp ? "aufprall_stempel " : "", tReset ? "quetsch_ruecksetzer " : "",
-                tBlast ? "explosion " : "", tShot ? "schuss " : "",
-                (tCrush || tGone || tStamp || tReset || tBlast || tShot) ? "" : "keine", pr->qKnown ? "gelesen" : "unbekannt", pr->qLast,
-                pr->qMarks, SpeedKmh(now), state, dead ? 1 : 0, dist);
+            const bool sight = !pr->known;
+            // what the vehicle-roll cave did in this tick or the one before, read for the class of this line
+            const char* rollDid = !g_roll ? "aus"
+                                  : (fresh & kSectionBits) && g_rollWin[0] ? "abriss"
+                                  : (fresh & kWholeLimbBits) && g_rollWin[1] ? "bruch"
+                                  : (fresh & kWholeLimbBits) && g_rollWin[2] ? "unter_tempo"
+                                  : "keine";
+            if (sight) ++g_newSight;
+            else {
+                ++g_newLines;
+                if (basis[0] == 'n') ++g_newFirst;
+                if (fresh & kWholeLimbBits) ++g_newLimb;
+                if (fresh & kSectionBits) ++g_newSection;
+                if (tCrush || tGone) ++g_traceCrush;
+                if (tStamp) ++g_traceStamp;
+                if (!tCrush && !tGone && !tStamp && !tBlast && !tShot) ++g_traceNone;
+                if (g_roll && (fresh & kSectionBits) && g_rollWin[0]) ++g_newRollTear;
+            }
+            std::snprintf(pr->pend, sizeof(pr->pend),
+                          "teile-neu ped=%s neu=0x%llX nr=%s klasse=%s spur=%s%s%s%s%s%s%s quetsch=%s wert_jetzt=%.1f merker=%d "
+                          "tempo=%.0f km/h zustand=%d tot=%d dist=%.1f basis=%s wurf_hoehle=%s wurf_fenster=+%llu/+%llu/+%llu",
+                          Id(p), static_cast<unsigned long long>(fresh), BitList(fresh), PartsClass(fresh), tCrush ? "quetsch_bruch " : "",
+                          tGone ? "quetsch_eintrag_weg " : "", tStamp ? "aufprall_stempel " : "", tReset ? "quetsch_ruecksetzer " : "",
+                          tBlast ? "explosion " : "", tShot ? "schuss " : "",
+                          (tCrush || tGone || tStamp || tReset || tBlast || tShot) ? "" : "keine", pr->qKnown ? "gelesen" : "unbekannt",
+                          pr->qLast, pr->qMarks, SpeedKmh(now), state, dead ? 1 : 0, dist, basis, rollDid,
+                          static_cast<unsigned long long>(g_rollWin[0]), static_cast<unsigned long long>(g_rollWin[1]),
+                          static_cast<unsigned long long>(g_rollWin[2]));
+            pr->pendOpen = true;  // written by FlushNew 500 ms later, with the keeper bones before -> after
+            pr->pendMs = now;
+            pr->pendBones = pr->kBones;
         }
+        const KeeperInfo kNow = Keeper(p, true);
+        pr->kBones = kNow.known ? static_cast<int>(kNow.bones) : -1;
     }
     if (pr->tearOpen && (now - pr->tearMs >= 1000 || newTear)) {
         pr->tearOpen = false;
@@ -1635,7 +1971,7 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
     }
     if (newTear) {
         pr->tearMs = now;
-        pr->tearOpen = pr->partsKnown;  // only measurable if we knew the mask before
+        pr->tearOpen = true;  // v0.16: an unreadable mask before the tear counts as 0 (pr->parts is 0 then)
         pr->tearParts = pr->parts;
         pr->tearFlag40 = pr->flag40;  // values of the tick before the tear (<= 250 ms old)
         pr->tearT4F0 = pr->t4F0;
@@ -1661,9 +1997,12 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
     return pr;
 }
 void PruneProbes(std::uint32_t now) {
-    for (std::size_t i = 0; i < g_probes.size();)
-        if (now - g_probes[i].seenMs > 5000) g_probes.erase(g_probes.begin() + static_cast<std::ptrdiff_t>(i));
+    for (std::size_t i = 0; i < g_probes.size();) {
+        Probe& x = g_probes[i];
+        if (x.pendOpen && now - x.pendMs >= 500) FlushNew(&x, now);  // also for peds that were not looked at again
+        if (now - x.seenMs > 5000) g_probes.erase(g_probes.begin() + static_cast<std::ptrdiff_t>(i));
         else ++i;
+    }
 }
 
 int g_blasts = 0, g_blastLines = 0, g_blastSection = 0, g_blastWhole = 0, g_blastGone = 0, g_blastOn = 0, g_blastNoEvent = 0,
@@ -1682,6 +2021,9 @@ int g_deaths = 0, g_shots = 0, g_corpseShots = 0, g_lateShots = 0;
 std::uint32_t g_statMs = 0;
 
 void TrackDeaths(const Ref& me, std::uint32_t now) {
+    ++g_keeperEpoch;  // v0.16: the per-tick keeper read is done anew
+    if (!g_keeperEpoch) g_keeperEpoch = 1;
+    RollTick();
     int n = shvi::world_get_all(SHVI_ENTITY_PED, g_buf.data(), static_cast<int>(g_buf.size()));
     if (n < 0) n = 0;
     std::vector<Ref> alive;
@@ -1737,9 +2079,15 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
         // v0.15: aufprall_abriss above no longer counts the stamp resets of the crush function
         if (g_carLab)
             Log("bilanz-fahrzeug: aufprall_abriss=%d quetsch_ruecksetzer=%d quetsch(zeilen=%d bruch=%d eintrag_weg=%d) teile_neu(zeilen=%d "
-                "glied=%d abschnitt=%d spur_quetsch=%d spur_stempel=%d spur_keine=%d)",
+                "glied=%d abschnitt=%d spur_quetsch=%d spur_stempel=%d spur_keine=%d erstbits=%d erstsicht=%d verwalter_mehr=%d "
+                "abschnitt_mit_wurf_abriss=%d) wurf_hoehle=%s wurf_durchlauf=%llu wurf_abriss=%llu wurf_bruch=%llu wurf_unter_tempo=%llu "
+                "wurf_spieler=%llu scharf=%d",
                 g_tears, g_resets, g_crushLines, g_crushBreaks, g_crushGone, g_newLines, g_newLimb, g_newSection, g_traceCrush,
-                g_traceStamp, g_traceNone);
+                g_traceStamp, g_traceNone, g_newFirst, g_newSight, g_newKeeper, g_newRollTear,
+                !g_roll ? "aus" : g_set.rollLimb == 2 ? "halb" : "immer", static_cast<unsigned long long>(RollCount(kRollPass)),
+                static_cast<unsigned long long>(RollCount(kRollTear)), static_cast<unsigned long long>(RollCount(kRollBreak)),
+                static_cast<unsigned long long>(RollCount(kRollSlow)), static_cast<unsigned long long>(RollCount(kRollMe)),
+                g_rollArmed ? 1 : 0);
     }
 }
 
@@ -2155,14 +2503,17 @@ void MeasureLoop() {
         shvi::wait(2000);
     }
     Log("messung an (radius %.0f m)", kRadius);
+    g_hasSpeed = shvi::native_exists("GET_ENTITY_SPEED") && shvi::native_exists("GET_VEHICLE_PED_IS_USING");
+    if (g_roll && g_set.rollKmh > 0 && !g_hasSpeed)
+        Log("fahrzeug-wurf-glied: FEHLER tempo-befehle fehlen - die hoehle bleibt unscharf (alles bleibt bruch wie im original)");
     std::uint32_t lastTick = 0, lastLab = 0, lastSpeed = 0;
     for (;;) {
         const Ref me = N::PLAYER_PED_ID();
         const std::uint32_t now = NowMs();
         if (Valid(me)) {
-            if (g_carLab && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now);
+            if ((g_carLab || g_roll) && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now), ArmRoll(now);
             if (g_blastTrack) BlastTick(me, now);  // before TrackDeaths: its probes then hold values of an earlier frame
-            if (now - lastTick >= kTickMs) lastTick = now, SetCavePlayer(me), TrackDeaths(me, now);
+            if (now - lastTick >= kTickMs) lastTick = now, SetCavePlayer(me), SetRollPlayer(me), TrackDeaths(me, now);
             if (N::IS_PED_SHOOTING(me)) OnShot(me, now);  // only true in the frame of the shot
             if (g_limbLab) {
                 const bool scan = now - lastLab >= 100;
@@ -2187,12 +2538,12 @@ void ScriptMain(void*) {
     Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f, explosion_reichweite=%.1f, "
         "explosion_chance=%.1f, fahrzeug_x3=%d, fahrzeug_wurf=%s, fahrzeug_immer=%d, fahrzeug_aufprall=%d, fahrzeug_ganzes_glied=%s, "
         "messung_fahrzeug=%d, explosion_glieder=%d, explosion_gezielt=%d, messung_explosion=%d, explosion_mehrere_glieder=%d, "
-        "explosion_glied_teile=%s, explosion_ansatz=%d)",
+        "explosion_glied_teile=%s, explosion_ansatz=%d, fahrzeug_wurf_glied=%s, fahrzeug_abriss_ab_kmh=%d)",
         g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor, g_set.bulletFactor, g_set.boomRange, g_set.boomChance,
         g_set.carX3 ? 1 : 0, g_set.carFull ? "voll" : "3", g_set.carAlways ? 1 : 0, g_set.carImpact ? 1 : 0,
         g_set.carWhole == 2 ? "immer" : g_set.carWhole == 1 ? "halb" : "0", g_set.carLab ? 1 : 0, g_set.blastLimbs ? 1 : 0,
         g_set.blastAimed ? 1 : 0, g_set.blastLab ? 1 : 0, g_set.caveLimbs, g_set.caveAllPieces ? "alle" : "ansatz",
-        g_set.blastAttach ? 1 : 0);
+        g_set.blastAttach ? 1 : 0, g_set.rollLimb == 2 ? "halb" : g_set.rollLimb ? "1" : "0", g_set.rollKmh);
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
     if (!FindGameModule(build, &g_mod)) {
         Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
@@ -2215,26 +2566,34 @@ void ScriptMain(void*) {
     else Log("explosion-ansatz: aus (ini) - explosions-waffen ohne kennzeichen verlieren die stuecke 5/8/11/14, wie im original");
     if (g_set.caveLimbs) ApplyCave();
     else Log("explosion-mehrere-glieder: aus (ini explosion_mehrere_glieder=0) - eine explosion trennt hoechstens ein stueck, wie im original");
+    if (g_set.rollLimb) ApplyRollCave();
+    else Log("fahrzeug-wurf-glied: aus (ini fahrzeug_wurf_glied=0) - der fahrzeug-wurf setzt nur den bruch, wie im original");
     const bool needBlasts = g_aimOn || (g_caveAlt && g_cave);  // both move on after a blast that was seen
     if (!g_set.log) {
         // v0.13: the aimed bone needs to see blasts, also without the measurement: then 3 natives per frame, no log lines
         if (needBlasts) ResolveBlastTracker();
         bool natives = false;
+        const bool needSpeed = g_roll && g_set.rollKmh > 0;  // v0.16: the vehicle-roll cave is armed by the player's speed
+        std::uint32_t lastSpeed = 0;
         for (;;) {
             const std::uint32_t now = NowMs();
             if (tables) KeepGoreFactors(now);
             RotateBlastLimb(now);
-            if ((needBlasts || g_cave) && !natives)
+            if ((needBlasts || g_cave || g_roll) && !natives)
                 natives = shvi::native_exists("PLAYER_PED_ID") && shvi::native_exists("GET_ENTITY_COORDS") &&
                           shvi::native_exists("IS_EXPLOSION_IN_SPHERE") && shvi::native_exists("IS_ENTITY_DEAD");
             if (natives) {
                 const Ref me = N::PLAYER_PED_ID();
                 if (Valid(me)) {
                     SetCavePlayer(me);  // v0.14: the cave never adds pieces to the player
+                    SetRollPlayer(me);
                     if (needBlasts) BlastTick(me, now);
+                    if (needSpeed && !g_hasSpeed)
+                        g_hasSpeed = shvi::native_exists("GET_ENTITY_SPEED") && shvi::native_exists("GET_VEHICLE_PED_IS_USING");
+                    if (needSpeed && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now), ArmRoll(now);
                 }
             }
-            shvi::wait(natives && needBlasts ? 0 : g_blastBone ? 100 : 1000);
+            shvi::wait(natives && needBlasts ? 0 : (g_blastBone || needSpeed) ? 100 : 1000);
         }
     }
     g_limbLab = g_set.limbLab;
@@ -2260,6 +2619,7 @@ extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
     RestoreGoreFactors();   // and its original gore tables
     RestoreBlastLimbs();    // and skel_root for blasts
     RestoreCave();          // and the three instructions at the limb block (cave freed afterwards)
+    RestoreRollCave();      // and the instruction behind the weapon-class cut (v0.16 cave freed afterwards)
     RestoreBlastAttach();   // and the piece cut for blast-class weapons
     RestoreCarRoll();       // and its vehicle roll
     RestoreCarAlways();     // and the "already down" condition of the vehicle chance
