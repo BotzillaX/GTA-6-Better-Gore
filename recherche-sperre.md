@@ -350,3 +350,61 @@ zugeordnet → offen. Für den Befund unerheblich (p = 0 kommt vorher).
 
 ### Umsetzung v0.10.0
 - `fahrzeug_immer=1`: Byte 0x1426DFFFC `0E` → `1E`. `fahrzeug_wurf=voll`: disp32 0x1426D829F → 1e-6; `=3` → 1e-5.
+
+## 9. Lesung: warum v0.10 beim Anfahren nichts abtrennt – der eigene Abriss der Kollision (11.12.2026)
+(capstone + pefile, Wegwerf-Skripte gelöscht. Nur gelesen.) Anlass: Test Kevin 11.12. 14:37–14:38 mit v0.10 (beide
+Patches „an“ im Log), NPCs mit bis ~340 km/h angefahren, 4 Tode (`2335D2E1` ×3, `4C9EF866` ×1), kein Glied ab.
+
+### Belegt (im Code gesehen)
+**Keine Obergrenze beim Fahrzeug:** 0x1426DFFE0 prüft nur `[info+0x1F8] > 1,0` (0x1426E0097); die Formel steigt mit x bis
+0,95 (`min(1, …)`, 0x1426E00E8). Schaden der Kollision ist fest 1000,0 (0x14382A886), unabhängig vom Tempo. Die
+Stufen-Obergrenze (0x1417AB9F0) gilt nur für Waffen mit Gore-Tabelle; Fahrzeug-„Waffen“ haben keine ([W+0x68] = 0).
+**Sonderweg `E+0x10 & 2` kommt bei Kollisionen nicht vor:** E+0x10 = info+0x1E8 (0x144BBDD01 → 0x14172B551), das ist
+info+0x1E0 (0x144BBD95E, ggf. | 0x200) = Flags des Erzeugers (0x14152DA51). Der Kollisions-Handler übergibt 0
+(0x143828E81) bzw. 0x800000000000 (0x14382A813) → Bit 1 nie gesetzt. Tödlicher Treffer im Normalweg setzt H+8 Bit 4
+(0x1426D372C). Die Vermutung der 8. Lesung (Bit 8 statt 4) ist für Kollisionen damit widerlegt.
+
+**Kollisionen haben einen eigenen Abriss, außerhalb der Gore-Entscheidung 0x1426D7BA0:**
+- Handler 0x1438289A0, getroffener Ped (Typ 3, 0x143828BCA) nur bei `|Aufprall| > 15,0` (0x143828DDB, Wert = 5. Arg
+  = `[Kontakt+0x5C]` aus 0x14382FF91; Einheit nicht belegt).
+- 0x14382A8DA: Komponente 0x1450F21C0(ped) (ECS-Zeile +0x38, Pool +0x380/+0x388) muss da sein.
+- 0x14382A8F3: **0x142D7B1D0(Komp, Kontakt-Teil)** = „abtrennbar“: ≥ 500 ms seit `Komp+0xA60` (0x142D7B1F1, Hilfsroutine
+  0x144DC06C0 = ms seit, Zeit u32 @0x14ABBEF40), Teilstück 0x141A99A80(Teil, 0) ≠ 0x40, Freigabe 0x1433A9680,
+  Teil-Sperrbits 0x144EF6280 (+0x2E/+0xBA) nicht gesetzt.
+- 0x14382AF4B–0x14382AF87: Wurf `0,2 ≥ LCG·1/32767` (0,2 @0x146159F8C) → 20 % ganzes Glied (0x141A99A80 Modus 1:
+  Glied-Tags → 0xF/0x11/0x13/0x15, Unterteil-Tags → 0x10/0x12/0x14/0x16), sonst das getroffene Teilstück (3..14, Kopf 1).
+- 0x14382AFB0 `0x1433A8D00` → Maske; 0x14382AFCC **info+0x158 = Maske**; 0x14382AFD4 **Komp+0xA60 = jetzt**;
+  edx = 0x1000 → 0x14382A99B `0x141AC9120(info, 0x1000)` → Auftrag mit `info+0x80 |= 0x1000` (0x141AC9278).
+- **Auftrags-Abarbeiter 0x144BC4887:**
+  `test byte [info+0x81],0x10; je kein` → `test byte [Auftrag+0x568],4; jne ab` → **`test byte [info+0x230],2; je kein`**
+  (0x144BC489D) → Maske info+0x158 (0x144BC49B9) → 0x1433A8E00 (0x144BC4B1B, Variante 0x144BC4C1D).
+  info+0x230 Bit 2 = Ped-Zustand ∈ {5,6} beim Bau des Info (0x14152DAD0 / 0x144E23920, 7. Lesung).
+  → **Das Spiel bereitet den Abriss beim ersten Aufprall vor, verwirft ihn aber, wenn der Ped beim Aufprall noch nicht
+  im Zustand 5/6 war.** Überfahren eines liegenden/sterbenden Peds geht, Anfahren eines stehenden nie – passt zu allen
+  Tests seit v0.7. v0.9/v0.10 haben nur den Wurf in der Gore-Entscheidung geändert, nicht diesen Weg.
+- Wer das Auftrags-Flag 0x1000 setzt (alle 30 Aufrufer von 0x141AC9120 geprüft): nur 0x14382A99B, 0x142D79AEE
+  (0x142D78DD0), 0x142D8B257/0x142D8C020 (0x142D8AEE0), 0x1424FE4B7 (0x1424FC9B0) – alle hinter 0x142D7B1D0
+  (Aufprall-Abriss), 0x142D78DD0/0x142D8AEE0 erzeugen selbst `2335D2E1` (0x14033D4D0). Kugeln bauen keinen Auftrag
+  (0x141F9ED70 direkt), Explosion übergibt 0 (0x141A6C241). 0x142B8248A (0x10200), 0x143BAE0C3 (0x200/0x400/0x800/
+  0x8000), 0x144696DD9 (0x4200), 0x143CA170F (0x2000) haben kein 0x1000.
+- Signatur (genau 1 Treffer im ganzen .text, auch mit `??` am Masken-Byte):
+  `F6 81 81 00 00 00 10 0F 84 ?? ?? ?? ?? F6 86 68 05 00 00 04 75 0D F6 81 30 02 00 00 ?? 0F 84` (0x144BC4887),
+  Masken-Byte +28 = 0x144BC48A3 (Datei-Offset 0x4BC3CA3), Original `02`.
+- Messbausteine (je 1 Treffer): 0x1450F21C0 `89 C8 25 00 00 3E 00 3D 00 00 06 00 75 ?? 81 E1 FF FF 01 00 0F AF 0D … 83 C1
+  38 … 48 0F AF 81 88 03 00 00 48 03 81 80 03 00 00 C3`; 0x144DC06C0 `8B 15 ?? ?? ?? ?? E9 05 00 00 00 CC CC CC CC CC 89 C8
+  F7 D8 39 D1 F7 D1 0F 47 C1 01 D0 C3` (disp +2 → 0x14ABBEF40); 0x144E23950 `81 E1 FF FF 01 00 81 F9 FF FF 01 00 74 0C 48 8B
+  05 ?? ?? ?? ?? 0F B6 04 08 C3` (disp +17 → 0x147C331D8).
+
+### Vermutung
+- Auftrag+0x568 Bit 4 ist ein zweiter Weg in den Abriss; Schreiber nicht gefunden (Block wird nur als Ganzes kopiert,
+  0x144BC3F05). Falls beim Anfahren ein Abriss vorbereitet wurde, war das Bit in Kevins Test nicht gesetzt.
+- Ob der Kontakt beim Anfahren mit 340 km/h ein Glied-Teil ist (sonst bereitet 0x142D7B1D0 nichts vor), ist nicht
+  gelesen – genau das zeigt die Messung (`abriss_vorbereitet=ja/nein`).
+- Warum der Fahrzeug-Wurf in der Gore-Entscheidung (v0.10) nichts bringt, bleibt offen (dil-Stufe `[[C+0x20]+0xB4] ≥ 5`
+  nicht gemessen); für den Abriss beim Anfahren ist er nach dieser Lesung nicht der Weg.
+
+### Umsetzung v0.11.0
+- `fahrzeug_aufprall=1`: Byte 0x144BC48A3 `02` → `12` (Bit 0x10 = „Treffer-Teil vorhanden“, bei jeder Kollision gesetzt,
+  0x14382A88E → 0x14152D976). Preis: hier fragt das Spiel nicht nach „tödlich“ – ein harter Aufprall (> 15,0) kann
+  auch einem Überlebenden ein Glied nehmen.
+- `messung_fahrzeug=1`: je Ped Komp+0xA60 lesen (neu = Abriss vorbereitet), Zustand vor dem Tod, Spieler-Tempo.

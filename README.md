@@ -27,6 +27,12 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 - `better-gore: fahrzeug-immer: an, …+0x26DFFFC maske 0E -> 1E, gelesen 1E`: Fahrzeug-Chance gilt auch für stehende
   NPCs (ini `fahrzeug_immer`, v0.10.0); `FEHLER …` = nichts geändert
 - `better-gore: fahrzeug-wurf: an (voll|3), …`: Abriss-Wurf geändert (ini `fahrzeug_x3`, `fahrzeug_wurf`)
+- `better-gore: fahrzeug-aufprall: an, …+0x4BC48A3 maske 02 -> 12, gelesen 12`: der Abriss, den das Spiel beim
+  Zusammenstoß vorbereitet, gilt auch für stehende NPCs (ini `fahrzeug_aufprall`, v0.11.0); `FEHLER …` = nichts geändert
+- `better-gore: fahrzeug-messung: an, …`: Messung je Aufprall/Tod läuft (ini `messung_fahrzeug`, braucht `log=1`)
+- `better-gore: aufprall-abriss vorbereitet ped=… vor_ms=… tempo=… km/h zustand_vorher=… jetzt=… tot=… fix=…`: das Spiel
+  hat bei diesem NPC einen Abriss vorbereitet
+- `better-gore: tod ped=… ursache=… tempo=… km/h zustand_vorher=… abriss_vorbereitet=ja|nein fix=an|aus`: je Tod
 - `better-gore: spieler da …` / `kein spieler - zurueckgesetzt`
 
 ## Bauen

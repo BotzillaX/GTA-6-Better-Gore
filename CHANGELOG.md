@@ -7,6 +7,26 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.11.0] - 11.12.2026
+
+### Hinzugefügt
+
+- `fahrzeug_aufprall=1` (Standard an): Kollisionen haben einen eigenen Abriss außerhalb der Gore-Entscheidung
+  (recherche-sperre.md, 9. Lesung). Der Kollisions-Handler bereitet ihn schon beim ersten Aufprall vor (0x14382A8F3 →
+  Maske info+0x158, Auftrags-Flag 0x1000), der Auftrags-Abarbeiter verwirft ihn aber, wenn der NPC beim Aufprall nicht
+  schon im Zustand 5/6 war (`test byte [info+0x230], 2` bei 0x144BC489D). Der Mod ändert ein Byte (0x144BC48A3:
+  Maske `02` → `12`, Bit 0x10 = „Treffer-Teil vorhanden“, bei jeder Kollision gesetzt). Vorab-Prüfung: Signatur genau
+  1 Treffer, altes Byte muss `02` sein; beim Entladen zurück. Kugeln und Explosionen kommen an dieser Stelle nie vorbei
+  (Auftrags-Flag 0x1000 nur hinter der Aufprall-Prüfung 0x142D7B1D0).
+- `messung_fahrzeug=1` (Standard an, braucht `log=1`): Zeile `aufprall-abriss vorbereitet …`, sobald das Spiel bei einem
+  NPC einen Aufprall-Abriss vorbereitet (Komponente+0xA60 ändert sich), und die `tod`-Zeile hat jetzt
+  `tempo=… km/h zustand_vorher=… abriss_vorbereitet=ja|nein fix=an|aus`. Bilanz zählt `aufprall_abriss=`.
+
+### Geändert
+
+- `fahrzeug_immer` und `fahrzeug_wurf` bleiben unverändert drin; im Test 11.12. 14:37–14:38 waren sie für das Anfahren
+  wirkungslos (4 Tode, kein Glied ab).
+
 ## [0.10.0] - 11.12.2026
 
 ### Hinzugefügt

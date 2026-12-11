@@ -1,8 +1,9 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.10.0 – wie 0.9.1, dazu Fahrzeuge: Chance auch für stehende NPCs (`fahrzeug_immer`), Wurf immer
-  gewonnen (`fahrzeug_wurf=voll`). Gebaut 11.12.2026, **noch nicht installiert, noch nicht getestet**.
+- **Version:** 0.11.0 – wie 0.10.0, dazu der eigene Aufprall-Abriss des Spiels auch für stehende NPCs
+  (`fahrzeug_aufprall`) und eine Fahrzeug-Messung je Tod (`messung_fahrzeug`). Gebaut 11.12.2026,
+  **noch nicht installiert, noch nicht getestet**. Rückfall: v0.10.0 in `releases\`.
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
@@ -10,7 +11,47 @@ Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-B
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
 zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
 
-## Nächster Test (v0.10.0) – Fahrzeug-Abriss
+## Nächster Test (v0.11.0) – Abriss beim Anfahren
+
+Soll (Kevin 11.12.2026): Ein tödlicher Fahrzeug-Aufprall reißt praktisch immer ein Glied ab. Kugeln und Explosionen
+wie bisher. Ist mit v0.10.0 (Test 14:37–14:38): bis ~340 km/h angefahren, 4 Tode (`2335D2E1` ×3, `4C9EF866` ×1),
+kein Glied ab.
+
+Ursache (9. Lesung, recherche-sperre.md): Kollisionen haben einen **eigenen** Abriss, nicht die Gore-Entscheidung, die
+v0.9/v0.10 geändert haben. Der Kollisions-Handler bereitet ihn beim ersten Aufprall vor (Teil ist ein Glied-Stück,
+500-ms-Sperre frei, |Aufprall| > 15,0), der Auftrags-Abarbeiter wirft ihn weg, wenn der NPC beim Aufprall nicht schon
+sterbend/tot war (Zustand 5/6, `test byte [info+0x230], 2` bei 0x144BC489D).
+
+| Stelle | Original | v0.11.0 | Schalter (Standard) |
+|---|---|---|---|
+| 0x144BC48A3, Maske in `test byte [info+0x230], imm8` | `02` (NPC muss beim Aufprall schon Zustand 5/6 haben) | `12` (Treffer-Teil reicht) | `fahrzeug_aufprall=1` |
+
+Was dann abgeht, entscheidet das Spiel selbst: 20 % ganzes Glied, 80 % das getroffene Stück (Unterschenkel, Fuß …).
+
+| Nr | Schritt (Kevin spielt normal) | Erwartete Log-Zeile / Beobachtung | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 1 | Spiel geladen | `better-gore: geladen v0.11.0` | | | |
+| 2 | Spiel geladen | `better-gore: fahrzeug-aufprall: an, larp-image-…+0x4BC48A3 maske 02 -> 12, gelesen 12` | | | |
+| 3 | Spiel geladen | `better-gore: fahrzeug-messung: an, komponente …, spielzeit ok, zustand ok, tempo ok` | | | |
+| 4 | 5–10 NPCs mit ≥ 60 km/h anfahren (auch 300+ km/h) | je Tod `tod … tempo=… km/h zustand_vorher=… abriss_vorbereitet=ja fix=an`, davor `aufprall-abriss vorbereitet …`; **Glied/Stück ab: ja** | | | |
+| 5 | NPC langsam anrempeln, er überlebt | keine `tod`-Zeile; ab: nein (Soll) – wenn doch: Preis, siehe unten | | | |
+| 6 | Gegenprobe Kugeln: Pistole auf lebenden NPC, Granate daneben | wie in v0.10 (kein Unterschied) | | | |
+
+Auswertung Schritt 4 (beweist, wo es hängt):
+- `abriss_vorbereitet=ja` und Glied ab → **Ja**, Ursache war der Auftrags-Abarbeiter.
+- `abriss_vorbereitet=ja` und nichts ab → der Abriss scheitert noch danach (Freigabe 0x1433A8E00) – nächste Lesung dort.
+- `abriss_vorbereitet=nein` → das Spiel hat beim Aufprall gar nichts vorbereitet (Kontakt-Teil kein Glied-Stück,
+  500-ms-Sperre, Aufprall ≤ 15,0, oder `(keine aufprall-komponente)`) – dann liegt die Sperre vor dem Abarbeiter.
+- `zustand_vorher` = Zustand des NPC beim letzten Blick vor dem Tod (5/6 = sterbend/tot, sonst steht/läuft er).
+
+### Preis und Rückweg (v0.11.0)
+- Der Abarbeiter fragt nicht nach „tödlich“: Ein harter Aufprall (über der Spiel-Schwelle 15,0, Einheit nicht belegt)
+  kann auch einem NPC, der überlebt, ein Glied nehmen. Rückweg: `fahrzeug_aufprall=0` (Original).
+- Gilt für alle Aufprall-Wege mit diesem Auftrag (Kollisions-Handler und drei weitere Aufprall-Funktionen des Spiels,
+  9. Lesung), nicht für Kugeln/Explosionen.
+- Risiko wie v0.10: 1 Byte im Spielcode, Prüfsummen des Spiels nicht untersucht.
+
+## Test v0.10.0 – Fahrzeug-Abriss (erledigt: Nein)
 
 Soll (Kevin 11.12.2026): Ab etwa 60 km/h reißt ein tödlicher Aufprall praktisch immer ein Glied ab. Kugeln und
 Explosionen wie bisher. Ist mit v0.9.1: bei ~80 km/h manchmal ein Bein, manchmal nichts; langsam über den Kopf nichts.
@@ -49,7 +90,8 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
   seit 10.12. ohne Auffälligkeit.
 
 ### Offene Vermutungen (nicht eingebaut)
-- [Vermutung] **Zweite Sperre dil** (0x1426D8247/0x1426D8269): Gore gibt es nur, wenn der Treffer tötet oder der NPC auf
+- (11.12., 9. Lesung: für Kollisionen widerlegt – E+0x10 Bit 1 ist dort nie gesetzt; Anfahren läuft über den eigenen
+  Aufprall-Abriss, siehe v0.11.0.) [Vermutung] **Zweite Sperre dil** (0x1426D8247/0x1426D8269): Gore gibt es nur, wenn der Treffer tötet oder der NPC auf
   die Verletzt-Schwelle fällt (H+8 Bit 4 / 0x10) und Stufe `[[C+0x20]+0xB4]` ≥ 5. Der Sonderweg `E+0x10 & 2`
   (0x1426D33BF) setzt statt Bit 4 nur Bit 8 → dil bliebe 0 und es geht trotz v0.10.0 nichts ab. Nicht angefasst.
   **Testfrage:** Schritt 4 – gibt es Tode `ursache=2335D2E1` bei ≥ 60 km/h, bei denen **nichts** abgeht, obwohl Zeile 2
@@ -62,6 +104,9 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
   (H+0x48) ab; ob der Kopf dabei „platzt“ oder nur Glieder abgehen, ist nicht gelesen. Kein Teil dieser Version.
 
 ## Ergebnisse
+- v0.10.0 (11.12. 14:37–14:38, Log per Skript): Zeilen `fahrzeug-wurf: an (voll)` und `fahrzeug-immer: an … gelesen 1E`
+  da; 5 Tode (`2335D2E1` ×3, `4C9EF866` ×1, Faust ×1), Kevin: mit Trainer-Boost (~340 km/h) frontal, **kein Glied ab**.
+  → Nein. 9. Lesung: der Abriss beim Anfahren läuft über einen anderen Weg (siehe oben) → v0.11.0.
 - v0.4.0 (20:47–20:55) BESTÄTIGT: Teile gehen auch nach 40 s, 126 s, 246 s noch ab.
 - v0.5.0 (21:16): wirkungslos – Granate nutzt geteilte Tabelle 4EE33BD6, als „gemischt“ übersprungen.
 - v0.5.2 (21:25): wirkungslos – 2 Granaten direkt drauf, nur eine Hand ab. Nach 2 wirkungslosen Fixes angehalten.
@@ -106,7 +151,8 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.10.0 installieren (ini-Zeilen `fahrzeug_wurf=voll`, `fahrzeug_immer=1` ergänzen), Logbuch-Zeile | Leiter | 1 |
-| Test oben, Schritte 1–7 in einem Lauf | Kevin | 2 |
-| shvi.log per Skript auswerten (Zeilen 1–3, `tod`-Zeilen zählen), Tabelle füllen | Claude | 3 |
-| Bei „nie ab trotz an“: dil-Sperre vorlegen (Entscheidung Kevin) | Claude | 4 |
+| v0.11.0 installieren (ini-Zeilen `fahrzeug_aufprall=1`, `messung_fahrzeug=1` ergänzen), Logbuch-Zeile | Leiter | 1 |
+| Test v0.11.0 oben, Schritte 1–6 in einem Lauf | Kevin | 2 |
+| shvi.log per Skript auswerten (Zeilen 1–3, `tod`-Zeilen mit `abriss_vorbereitet` zählen), Tabelle füllen | Claude | 3 |
+| Je nach Ergebnis: fertig / Freigabe 0x1433A8E00 lesen / Sperre vor dem Abarbeiter lesen | Claude | 4 |
+| Danach entscheiden: `fahrzeug_immer`/`fahrzeug_wurf` (v0.10, wirkungslos beim Anfahren) behalten oder entfernen | Kevin | 5 |

@@ -10,7 +10,7 @@
 #   shvi_add_mod / SIM_ARGS / test - SDK sdk\cmake\ShviMod.cmake:100-103, 140-143, 174-180
 #   VERSION + MOD_VERSION define   - [eigene Loesung] single version source for bauen.ps1 and the log line
 cmake_minimum_required(VERSION 3.24)
-project(better_gore VERSION 0.10.0 LANGUAGES C CXX)
+project(better_gore VERSION 0.11.0 LANGUAGES C CXX)
 
 set(SHVI_SDK_ROOT "D:/VIctory-build/shvi-core-bfb9a3e/src" CACHE PATH "ScriptHook VI source tree (tested: commit bfb9a3e)")
 include(${SHVI_SDK_ROOT}/sdk/cmake/ShviMod.cmake)
