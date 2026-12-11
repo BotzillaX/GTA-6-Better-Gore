@@ -57,7 +57,12 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 
 Auswerten per Skript: `D:\gta6-mods\werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`.
 
-## Neu in v0.16.0 (Rammen: ganzes Glied ab – Code-Höhle am Fahrzeug-Wurf)
+## Neu in v0.16.0 / v0.16.1 (Rammen: ganzes Glied ab – Code-Höhle am Fahrzeug-Wurf)
+
+**v0.16.1:** v0.16.0 kam im Spiel nicht hinein (`FEHLER signatur 0 mal gefunden`): der Emulator ersetzt den
+gs:-Befehl bei 0x1426D8BE8 im geladenen Abbild. Die Höhle sitzt jetzt 6 Byte davor am Sammelpunkt **0x1426D8BE2**
+(6 Byte → Sprung + 1 NOP). Wo unten 0x1426D8BE8 / 9 Byte steht, gilt seit v0.16.1 0x1426D8BE2 / 6 Byte; die Startzeile
+endet auf `… ersetzter befehl liest …, vorher 8B 05 …, gelesen E9 … 90, dahinter E8 …`. Schalter und Wirkung sind gleich.
 
 Beim Rammen würfelt das Spiel je Treffer an einem NPC am Boden (25 %) und setzt bei Gewinn nur einen offenen Bruch
 (Stücke 0xF..0x16). v0.16.0 hängt hinter die Waffenklassen-Kürzung der Gore-Entscheidung eine zweite Code-Höhle

@@ -7,7 +7,41 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.16.1] - 11.12.2026
+
+v0.16.0 kam im Spiel nicht hinein: `fahrzeug-wurf-glied: FEHLER signatur 0 mal gefunden (erwartet 1) - nichts
+geaendert`. Ursache (belegt mit den Live-Bytes aus dem laufenden Spiel): der Emulator ersetzt im geladenen Abbild den
+TLS-Zugriff `65 48 8B 0C 25 58 00 00 00` (mov rcx,gs:[0x58]) bei 0x1426D8BE8 durch `E8 33 74 91 FD 0F 1F 40 00`
+(Aufruf eines Emulator-Thunks + NOP). Die exe auf der Platte stimmt dort nicht mit dem Spiel überein.
+recherche-quetsch-stufen.md, „16. Lesung“.
+
+### Behoben
+
+- `fahrzeug_wurf_glied`: Stelle der Höhle von 0x1426D8BE8 auf den Sammelpunkt 0x1426D8BE2 verlegt (`mov eax,[rip+x]`,
+  6 Byte, im Spiel wie in der exe `8B 05 44 FF 72 04`) → `jmp` + 1 NOP, Rücksprung 0x1426D8BE8. Die Höhle benutzt nur
+  noch rax und die Flags (rcx bleibt unberührt, weil der Thunk dahinter nicht gelesen ist) und führt den ersetzten
+  Befehl am Ende mit absolutem Ziel aus (`mov rax,imm64 ; mov eax,[rax]`; das Ziel wird aus den gelesenen Bytes
+  berechnet). Für den Rückbau merkt sich das Plugin die sechs gelesenen Bytes.
+- Signatur der Stelle ohne gs:-Befehl (die 9 Bytes sind Platzhalter) und ohne die Bytes, die `explosion_ansatz`
+  ändert; geprüft gegen die exe (1 Treffer) und gegen die Live-Bytes (passt). Original-Prüfung nur auf `8B 05`.
+- Startzeile nennt zusätzlich das Ziel des ersetzten Befehls, die sechs Bytes vorher und fünf Bytes dahinter
+  (im Spiel `E8 …` = der Thunk-Aufruf).
+
+### Geprüft
+
+- Alle 19 Signaturen des Mods: keine enthält einen gs:/fs:-Befehl oder ein festes Byte 65 (außer den jetzt
+  ausgeblendeten 9 Bytes). `kSigCave` und `kSigBlastAttach` enthalten die Bytes ihres eigenen Patches – gewollt
+  (Original-Prüfung vor dem Schreiben), aber keine Signatur enthält Bytes eines *anderen* Patches.
+- Höhlen-Bytes zurückgelesen (296 Byte, 44 Befehle, nur rax/Flags) und im Test-Rahmen ausgeführt: 560 Fälle, alle
+  richtig, rcx/rdx unverändert, eax = geladener Wert mit oberer Hälfte 0, Zähler stimmen.
+
+### Lehre
+
+- Offline-exe ≠ geladenes Abbild bei TLS-Zugriffen. Vor jeder neuen Höhle die Live-Bytes der Stelle lesen.
+
 ## [0.16.0] - 11.12.2026
+
+**Im Spiel wirkungslos** (Höhle nicht eingebaut, nichts geändert) – siehe 0.16.1.
 
 Kevins „Weg H“ (11.12.2026): Code-Höhle am Fahrzeug-Wurf der Gore-Entscheidung – schnelles Rammen soll sichtbar ein
 ganzes Glied abtrennen, Brüche sollen weiter vorkommen, Kugeln bleiben unverändert. Vorprüfung im Maschinencode:

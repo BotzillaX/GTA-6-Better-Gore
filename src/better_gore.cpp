@@ -99,7 +99,7 @@
 //   (recherche-quetsch-stufen.md):
 //   (1) the roll (0x1426D8506 mode 1, side branch 0x1426D86DB) only sets fracture pieces 0xF..0x16; a section piece
 //       set there would be cut by the weapon-class cut 0x1426D8B90-0x1426D8BDD (only 3/6/9/12 survive for a non-blast
-//       weapon) -> the cave sits BEHIND the cut, at 0x1426D8BE8, where every way through the function joins again
+//       weapon) -> the cave sits BEHIND the cut (v0.16.1: right at the joining point), where every way through the function joins again
 //       (0x1426D8BE2) before the mask goes to 0x1433A8E00 (the very call the grenade pieces of v0.14 take).
 //   (2) it recognises the vehicle roll by what only that roll leaves: a fracture bit in the mask R+0x60, and the
 //       impact "weapon" hash in [E+0x7C] (the game's own test 0x1426E0055). Then it ORs the three section pieces of
@@ -164,6 +164,9 @@
 //   Limb cave at the vehicle roll v0.16 (ini fahrzeug_wurf_glied / fahrzeug_abriss_ab_kmh) [eigene Loesung], blocks:
 //     memory within +-2 GB, jmp rel32 + NOPs, threads stopped while writing, restore on unload - the v0.14 cave above
 //         (shvi trampoline.cpp, MinHook layout / Freeze pattern), in game since 11.12.2026 ("funktioniert eindeutig")
+//     site since v0.16.1: 0x1426D8BE2 `mov eax,[rip+x]` (6 bytes; the cave runs it as mov rax,imm64 ; mov eax,[rax]
+//         and uses rax + flags only) - 16. Lesung. v0.16.0 never went in: it sat on the gs: instruction behind it, which
+//         the emulator replaces in the loaded image (the lines below describe that first site)
 //     site 0x1426D8BE8 `mov rcx, gs:[0x58]` (9 bytes, one instruction, nothing RIP-relative, no jump target inside;
 //         rcx is written by that very instruction, the flags are set anew at 0x1426D8BF5) - 15. Lesung
 //     "vehicle roll ran": fracture bits 0xF..0x16 in R+0x60 - set in this function only by 0x1426D8506 (mode 1) and
@@ -1097,25 +1100,37 @@ void RestoreCarWhole() {
 //   0x1426D86DB  call 0x141B77B50(R, 0x13 or 0x15)         -> same for parts with tag 0x169C62D9         } set such bits
 //   0x1426D86E0  [rsp+0x50] == 0 -> 0x1426D873F -> 0x1426D8BE2 ; else counter way -> ... -> 0x1426D8B90
 //   0x1426D8B90  weapon-class cut: a non-blast weapon keeps only 3/6/9/12 of the section pieces (bits 0xF.. stay)
-//   0x1426D8BE2  mov eax,[rip+x]              <- every way joins here (targets: 0x1426D8741, 0x1426D8BCF, fall through)
-//   0x1426D8BE8  mov rcx,gs:[0x58]            <- 9 bytes, replaced by jmp cave + 4 nop
+//   0x1426D8BE2  mov eax,[rip+x]              <- every way joins here (jmp 0x1426D8741, jne 0x1426D8BCF, fall through
+//                                                behind the call at 0x1426D8BDD); 6 bytes, replaced by jmp cave + 1 nop
+//   0x1426D8BE8  mov rcx,gs:[0x58]            <- in the LOADED image the emulator has put `call <thunk> ; nop4` here
 //   0x1426D8BF1  mov rax,[rcx+rax*8] ; cmp byte [rax+8],0 ; ... ; 0x1426D8CD4 / 0x1426D8F4x call 0x1433A8E00(keeper, R)
+// v0.16.1: v0.16.0 sat on the gs: instruction at 0x1426D8BE8 and never went in - the emulator rewrites TLS accesses
+// (65 ...) in the loaded image, so the file on disk and the game differ there (read from the running game 11.12.2026:
+// E8 33 74 91 FD 0F 1F 40 00). Rule since then: no gs: instruction as a site, none inside a signature, and the cave
+// does not copy one. The site moved 6 bytes up to the joining point; the bytes there are the same on disk and live.
 // Between 0x1426D8BE2 and the call nothing writes the mask (all uses of rsp+0xE0 / rsp+0x140 in the function listed).
 // The cave: fracture bit in [rsp+0x140]? impact weapon in [[rsp+0x48]+0x7C]? not the player's ped ([rsp+0x58])? armed
 // (speed)? not the "stays a fracture" turn of halb? -> OR the three section pieces of every limb that has a fracture
-// bit into the mask and clear the fracture bits. Then the replaced instruction and back to 0x1426D8BF1.
-// State: the cave uses rcx and the flags only. rcx is written by the replaced instruction itself (run last), the flags
-// are dead (next reader is behind `cmp byte [rax+8],0` at 0x1426D8BF5), rax (TLS index from 0x1426D8BE2) is not
-// touched, no call, no stack use. No jump of the game targets 0x1426D8BE9-0x1426D8BF0 (all rel32 of the executable
-// sections, the function's rel8 and "no indirect jump in the function" checked), the 9 bytes are not RIP-relative.
+// bit into the mask and clear the fracture bits. Then the replaced instruction and back to 0x1426D8BE8.
+// State: the cave uses rax and the flags only. rax is written by the replaced instruction itself (a 32-bit move, it
+// clears the upper half; the cave runs it last, with the absolute address computed from the bytes read at the site:
+// mov rax,imm64 ; mov eax,[rax]). The flags are dead: all three ways in are behind a call or a taken/untaken jump whose
+// condition is not read again, the next reader is behind `cmp byte [rax+8],0` at 0x1426D8BF5, and what stands at
+// 0x1426D8BE8 stands for a plain `mov` (reads and writes no flag). rcx is NOT touched (the thunk may look at
+// anything), no call, no stack use. No jump of the game targets 0x1426D8BE3-0x1426D8BE7 (all rel32 of the executable
+// sections of the file, the function's rel8 and "no indirect jump in the function" checked; the one rel32 match
+// 0x1426DA560 -> 0x1426D8BE5 is the imm32 of `and esi,0xFEFFFFFF`, not a jump).
 // What 0x1433A8E00 does with the pieces is the grenade way of v0.14 (same call, same R): every bit is checked on its
 // own (ped tags, part data, "bones still on"), a refused bit does not disturb the others.
 // The cave page holds its own counters and switches and refers to nothing in this plugin: it stays valid without us.
+// starts behind the imm32 that explosion_ansatz changes (0x1426D8BC9..CC); the 9 bytes at 0x1426D8BE8 are wildcards
 constexpr const char* kSigRollCave =
-    "48 8D 8C 24 E0 00 00 00 48 23 51 60 E8 ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 65 48 8B 0C 25 58 00 00 00 48 8B 04 C1 80 B8 08 00 "
-    "00 00 00 75 05 E8";
-constexpr int kRollSiteOffset = 23;  // 0x1426D8BE8 inside the signature (which starts at 0x1426D8BD1)
-constexpr std::uint8_t kRollOriginal[9] = {0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00};  // mov rcx, gs:[0x58]
+    "84 C0 75 11 48 8D 8C 24 E0 00 00 00 48 23 51 60 E8 ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 48 8B 04 C1 "
+    "80 B8 08 00 00 00 00 75 05 E8";
+constexpr int kRollSiteOffset = 21;  // 0x1426D8BE2 inside the signature (which starts at 0x1426D8BCD)
+constexpr std::size_t kRollSiteSize = 6;  // mov eax,[rip+disp32]
+constexpr std::uint8_t kRollHead[2] = {0x8B, 0x05};
+std::uint8_t g_rollOriginal[kRollSiteSize] = {};  // the six bytes as read at the site (for the way back)
 // the game's own "is this an impact weapon" test inside 0x1426DFFE0: mov ecx,edi ; mov rdx,rbx ; call <copy> ;
 // mov eax,[rbx] ; cmp eax,CEF2385B ; je ; cmp eax,2335D2E1 ; jne ; ... ; cmp eax,4C9EF866. <copy> must be `mov [rdx],ecx ; ret`.
 constexpr const char* kSigRollWeapons =
@@ -1127,9 +1142,9 @@ constexpr std::size_t kRollCode = 0x200, kRollPass = 0x200, kRollTear = 0x208, k
                       kRollMe = 0x220, kRollToggle = 0x228, kRollPlayer = 0x230, kRollArmed = 0x238, kRollHalf = 0x239;
 std::uint8_t* g_rollSite = nullptr;
 
-// <roll-cave-emitter>  (pure function: bytes of the cave for a cave at `cave` that returns to `back`; checked offline
-// by disassembling and by running it against a test frame before v0.16.0 was built)
-std::size_t EmitRollCave(std::uint8_t* code, std::size_t cap, std::int64_t cave, std::int64_t back) {
+// <roll-cave-emitter>  (pure function: bytes of the cave for a cave at `cave` that loads eax from `load` and returns to
+// `back`; checked offline by disassembling and by running it against a test frame before v0.16.1 was built)
+std::size_t EmitRollCave(std::uint8_t* code, std::size_t cap, std::int64_t cave, std::int64_t back, std::uint64_t load) {
     enum { kOut, kVeh, kTearIt, kBreakIt, kSlowIt, kMeIt, kLabels };
     std::size_t n = 0, label[kLabels] = {}, fixAt[16] = {};
     int fixTo[16] = {}, fixes = 0;
@@ -1153,24 +1168,24 @@ std::size_t EmitRollCave(std::uint8_t* code, std::size_t cap, std::int64_t cave,
     };
     auto count = [&](std::size_t off) { put({0xF0, 0x48, 0xFF, 0x05}), data(off, 0); };  // lock inc qword [counter]
     auto limb = [&](std::uint32_t fracture, std::uint32_t pieces) {
-        put({0xF7, 0xC1}), put32(fracture);                                  // test ecx, fracture bits of this limb
+        put({0xF7, 0xC0}), put32(fracture);                                  // test eax, fracture bits of this limb
         put({0x74, 0x0C});                                                   // jz +12 (over the or)
         put({0x48, 0x81, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00}), put32(pieces);  // or qword [rsp+0x140], pieces
     };
-    put({0x48, 0x8B, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00});  // mov rcx,[rsp+0x140]      the piece mask R+0x60
-    put({0xF7, 0xC1}), put32(0x7F8000);                     // test ecx,0x7F8000        fracture pieces 0xF..0x16
+    put({0x48, 0x8B, 0x84, 0x24, 0x40, 0x01, 0x00, 0x00});  // mov rax,[rsp+0x140]      the piece mask R+0x60
+    put({0xF7, 0xC0}), put32(0x7F8000);                     // test eax,0x7F8000        fracture pieces 0xF..0x16
     jump({0x0F, 0x84}, kOut);                               // jz out
-    put({0x48, 0x8B, 0x4C, 0x24, 0x48});                    // mov rcx,[rsp+0x48]       E (weapon at +0x7C)
-    put({0x81, 0x79, 0x7C}), put32(0x2335D2E1);             // cmp dword [rcx+0x7C],2335D2E1
+    put({0x48, 0x8B, 0x44, 0x24, 0x48});                    // mov rax,[rsp+0x48]       E (weapon at +0x7C)
+    put({0x81, 0x78, 0x7C}), put32(0x2335D2E1);             // cmp dword [rax+0x7C],2335D2E1
     jump({0x0F, 0x84}, kVeh);
-    put({0x81, 0x79, 0x7C}), put32(0xCEF2385B);             // cmp dword [rcx+0x7C],CEF2385B
+    put({0x81, 0x78, 0x7C}), put32(0xCEF2385B);             // cmp dword [rax+0x7C],CEF2385B
     jump({0x0F, 0x84}, kVeh);
-    put({0x81, 0x79, 0x7C}), put32(0x4C9EF866);             // cmp dword [rcx+0x7C],4C9EF866
+    put({0x81, 0x78, 0x7C}), put32(0x4C9EF866);             // cmp dword [rax+0x7C],4C9EF866
     jump({0x0F, 0x85}, kOut);                               // jne out
     label[kVeh] = n;
     count(kRollPass);                                       // lock inc [passes]
-    put({0x48, 0x8B, 0x4C, 0x24, 0x58});                    // mov rcx,[rsp+0x58]       the ped
-    put({0x48, 0x3B, 0x0D}), data(kRollPlayer, 0);          // cmp rcx,[player]
+    put({0x48, 0x8B, 0x44, 0x24, 0x58});                    // mov rax,[rsp+0x58]       the ped
+    put({0x48, 0x3B, 0x05}), data(kRollPlayer, 0);          // cmp rax,[player]
     jump({0x0F, 0x84}, kMeIt);                              // je: never on the player's own ped
     put({0x80, 0x3D}), data(kRollArmed, 1), put({0x00});    // cmp byte [armed],0
     jump({0x0F, 0x84}, kSlowIt);                            // je: below the speed limit
@@ -1180,7 +1195,7 @@ std::size_t EmitRollCave(std::uint8_t* code, std::size_t cap, std::int64_t cave,
     jump({0x0F, 0x82}, kBreakIt);                           // jc: every second event stays a fracture
     label[kTearIt] = n;
     count(kRollTear);
-    put({0x48, 0x8B, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00});  // mov rcx,[rsp+0x140]
+    put({0x48, 0x8B, 0x84, 0x24, 0x40, 0x01, 0x00, 0x00});  // mov rax,[rsp+0x140]
     limb(0x018000, 0x38);                                   // 0xF / 0x10  -> 3,4,5     left arm
     limb(0x060000, 0x1C0);                                  // 0x11 / 0x12 -> 6,7,8     right arm
     limb(0x180000, 0xE00);                                  // 0x13 / 0x14 -> 9,10,11   left leg
@@ -1196,8 +1211,10 @@ std::size_t EmitRollCave(std::uint8_t* code, std::size_t cap, std::int64_t cave,
     label[kMeIt] = n;
     count(kRollMe);
     label[kOut] = n;
-    for (std::uint8_t b : kRollOriginal) put({b});           // mov rcx,gs:[0x58]
-    put({0xE9}), put32(back - (cave + static_cast<std::int64_t>(n) + 4));  // jmp 0x1426D8BF1
+    put({0x48, 0xB8});                                      // mov rax, load           the replaced instruction:
+    for (int i = 0; i < 8; ++i) put({static_cast<int>(load >> (8 * i) & 0xFF)});
+    put({0x8B, 0x00});                                      // mov eax,[rax]            mov eax,[rip+x] with its absolute address
+    put({0xE9}), put32(back - (cave + static_cast<std::int64_t>(n) + 4));  // jmp 0x1426D8BE8
     for (int i = 0; i < fixes; ++i) {
         const auto d = static_cast<std::int32_t>(static_cast<std::int64_t>(label[fixTo[i]]) - static_cast<std::int64_t>(fixAt[i] + 4));
         if (fixAt[i] + 4 <= cap) std::memcpy(code + fixAt[i], &d, 4);
@@ -1227,9 +1244,17 @@ void ApplyRollCave() {
     int hits = FindSig(kSigRollCave, &hit);
     if (hits != 1) return Log("fahrzeug-wurf-glied: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
     std::uint8_t* site = hit + kRollSiteOffset;
-    if (std::memcmp(site, kRollOriginal, sizeof(kRollOriginal)) != 0)
-        return Log("fahrzeug-wurf-glied: FEHLER die 9 bytes an %ls+0x%llX sind nicht das original - nichts geaendert", g_mod.name,
+    if (std::memcmp(site, kRollHead, sizeof(kRollHead)) != 0)
+        return Log("fahrzeug-wurf-glied: FEHLER an %ls+0x%llX steht nicht mov eax,[rip+x] - nichts geaendert", g_mod.name,
                    static_cast<unsigned long long>(site - g_mod.base));
+    std::uint8_t original[kRollSiteSize];
+    std::memcpy(original, site, sizeof(original));
+    std::uint8_t* load = RipTarget(site + 2, 4);  // what the replaced instruction reads: site + 6 + disp32
+    MEMORY_BASIC_INFORMATION loadInfo{};
+    if (!VirtualQuery(load, &loadInfo, sizeof loadInfo) || loadInfo.State != MEM_COMMIT ||
+        (loadInfo.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || load < g_mod.base)
+        return Log("fahrzeug-wurf-glied: FEHLER das ziel des ersetzten befehls (%p) ist nicht lesbar - nichts geaendert",
+                   static_cast<void*>(load));
     std::uint8_t* weapons = nullptr;
     hits = FindSig(kSigRollWeapons, &weapons);
     if (hits != 1) return Log("fahrzeug-wurf-glied: FEHLER aufprall-waffen-signatur %d mal gefunden - nichts geaendert", hits);
@@ -1238,7 +1263,9 @@ void ApplyRollCave() {
     std::uint8_t* cave = AllocNear(site);
     if (!cave) return Log("fahrzeug-wurf-glied: FEHLER kein freier speicher in +-2 GB um die stelle - nichts geaendert");
     std::uint8_t code[kRollCode] = {};
-    const std::size_t n = EmitRollCave(code, sizeof(code), reinterpret_cast<std::int64_t>(cave), reinterpret_cast<std::int64_t>(site) + 9);
+    const std::size_t n = EmitRollCave(code, sizeof(code), reinterpret_cast<std::int64_t>(cave),
+                                       reinterpret_cast<std::int64_t>(site) + static_cast<std::int64_t>(kRollSiteSize),
+                                       reinterpret_cast<std::uint64_t>(load));
     if (n > sizeof(code)) {
         VirtualFree(cave, 0, MEM_RELEASE);
         return Log("fahrzeug-wurf-glied: FEHLER hoehle zu gross (%zu bytes) - nichts geaendert", n);
@@ -1248,15 +1275,16 @@ void ApplyRollCave() {
     cave[kRollArmed] = g_set.rollKmh <= 0 ? 1 : 0;  // with a speed limit: unarmed until the plugin has seen the speed
     FlushInstructionCache(GetCurrentProcess(), cave, kCaveSize);
 
-    std::uint8_t jump[9] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90};
+    std::uint8_t jump[kRollSiteSize] = {0xE9, 0, 0, 0, 0, 0x90};
     const auto d = static_cast<std::int32_t>(cave - (site + 5));
     std::memcpy(jump + 1, &d, 4);
     DWORD error = 0;
-    if (!WriteCodeStopped(site, jump, sizeof(jump), site + 1, site + 9, &error)) {
+    if (!WriteCodeStopped(site, jump, sizeof(jump), site + 1, site + kRollSiteSize, &error)) {
         VirtualFree(cave, 0, MEM_RELEASE);  // nothing points at it
         return Log("fahrzeug-wurf-glied: FEHLER schreiben nicht moeglich (%s %lu) - nichts geaendert",
                    error ? "VirtualProtect" : "ein thread stand 20 mal in der stelle", error);
     }
+    std::memcpy(g_rollOriginal, original, sizeof(g_rollOriginal));
     g_roll = cave;
     g_rollSite = site;
     g_rollArmed = g_set.rollKmh <= 0;
@@ -1264,10 +1292,12 @@ void ApplyRollCave() {
     if (g_set.rollKmh > 0) std::snprintf(speed, sizeof(speed), "ab %d km/h", g_set.rollKmh);
     else std::snprintf(speed, sizeof(speed), "ohne tempo-grenze");
     Log("fahrzeug-wurf-glied: an (%s), %ls+0x%llX hoehle bei %p (%zu bytes), %s, bruch-stueck 0xF..0x16 -> alle drei stuecke des "
-        "glieds, aufprall-waffen-abfrage %ls+0x%llX, gelesen %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+        "glieds, aufprall-waffen-abfrage %ls+0x%llX, ersetzter befehl liest %ls+0x%llX, vorher %02X %02X %02X %02X %02X %02X, "
+        "gelesen %02X %02X %02X %02X %02X %02X, dahinter %02X %02X %02X %02X %02X",
         g_set.rollLimb == 2 ? "halb" : "immer", g_mod.name, static_cast<unsigned long long>(site - g_mod.base),
-        static_cast<void*>(cave), n, speed, g_mod.name, static_cast<unsigned long long>(weapons - g_mod.base), site[0], site[1],
-        site[2], site[3], site[4], site[5], site[6], site[7], site[8]);
+        static_cast<void*>(cave), n, speed, g_mod.name, static_cast<unsigned long long>(weapons - g_mod.base), g_mod.name,
+        static_cast<unsigned long long>(load - g_mod.base), original[0], original[1], original[2], original[3], original[4],
+        original[5], site[0], site[1], site[2], site[3], site[4], site[5], site[6], site[7], site[8], site[9], site[10]);
 }
 
 void RestoreRollCave() {
@@ -1280,9 +1310,9 @@ void RestoreRollCave() {
     // stopped pass found no thread inside it (the cave calls nothing, a thread is in it for a few instructions only)
     const bool ours = std::memcmp(g_rollSite, jump, 5) == 0;
     std::uint8_t* cave = g_roll;
-    if (ours && WriteCodeStopped(g_rollSite, kRollOriginal, sizeof(kRollOriginal), g_rollSite + 1, g_rollSite + 9, &error)) {
+    if (ours && WriteCodeStopped(g_rollSite, g_rollOriginal, kRollSiteSize, g_rollSite + 1, g_rollSite + kRollSiteSize, &error)) {
         Sleep(50);
-        if (WriteCodeStopped(g_rollSite, kRollOriginal, sizeof(kRollOriginal), g_rollSite + 1, g_rollSite + 9, &error)) {
+        if (WriteCodeStopped(g_rollSite, g_rollOriginal, kRollSiteSize, g_rollSite + 1, g_rollSite + kRollSiteSize, &error)) {
             g_roll = nullptr;
             VirtualFree(cave, 0, MEM_RELEASE);
         }

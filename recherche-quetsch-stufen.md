@@ -525,3 +525,60 @@ spieleigenen Befehlen.
   keinen Abschnitt vorgesehen; die Höhle ginge trotzdem durch).
 - Nicht gelesen: 0x143BB6630; Bedeutung der Ped-Komponente 0x144DD7540 `[+0x10] & 0x20` / `[+0x898]`; wie viele
   Treffer-Ereignisse ein Zusammenstoß erzeugt (misst `wurf_durchlauf`).
+
+## 16. Lesung (11.12.2026) – v0.16.0 im Spiel: Signatur 0 Treffer; Stelle verlegt auf 0x1426D8BE2 (v0.16.1)
+
+Soll: Startzeile `fahrzeug-wurf-glied: an (halb) …`. Ist: `FEHLER signatur 0 mal gefunden (erwartet 1) - nichts
+geaendert`. Abweichung: die Signatur aus der exe passt nicht auf das geladene Abbild.
+
+### Ursache (belegt: Live-Bytes aus dem laufenden vodka, vom Leiter gelesen, Abbild+0x26D8BC0, 0x50 Byte)
+
+Vergleich Live gegen exe (per Skript, nicht abgeschrieben): es unterscheiden sich nur
+
+| Adresse | exe | Spiel | Woher |
+|---|---|---|---|
+| 0x1426D8BC9..BCA | `DF B6` | `FF FF` | unser `explosion_ansatz` |
+| 0x1426D8BE8..BEF | `65 48 8B 0C 25 58 00 00` (mov rcx,gs:[0x58]) | `E8 33 74 91 FD 0F 1F 40` (call 0x13FFF0020 ; nop) | Emulator: TLS-Zugriff → Thunk |
+
+Die Prämisse „exe = Spiel“ der 15. Lesung war an genau dieser Stelle falsch. v0.16.0 hat nichts geschrieben.
+
+### Neue Stelle 0x1426D8BE2 `8B 05 44 FF 72 04` (mov eax,[0x146E08B2C], .data)
+
+| Frage | Befund | Beleg |
+|---|---|---|
+| Bytes im Spiel = exe? | ja, alle 6 | Live-Bytes Offset 0x22..0x27 |
+| Wege dorthin | `jmp` 0x1426D8741 (Weg `[rsp+0x50]==0`), `jne` 0x1426D8BCF (dritter Kürzungs-Test wahr = keine Kürzung), Durchfall hinter `call` 0x1426D8BDD (gekürzt; dorthin springen die ersten beiden Kürzungs-Zweige 0x1426D8BA9 / 0x1426D8BBC → 0x1426D8BD1) | lineare Zerlegung, 2035 Befehle, kein indirekter Sprung |
+| Sprung nach 0x1426D8BE3..BE7? | keiner. Einziger rel32-Wert der ausführbaren Abschnitte, der rechnerisch dorthin zeigt: 0x1426DA560 → …BE5 – das ist das imm32 von `and esi,0xFEFFFFFF` (zerlegt), kein Sprung | Suche über alle ausführbaren Abschnitte der exe + rel8 der Funktion |
+| Sprung direkt nach 0x1426D8BE8 (an der Höhle vorbei)? | keiner | dieselbe Suche |
+| rax frei? | ja: der ersetzte Befehl schreibt eax selbst (32-Bit-Schreiben löscht die obere Hälfte); die Höhle führt ihn zuletzt aus | Befehl |
+| Flags frei? | ja: alle drei Wege kommen hinter einem `call` bzw. einem Sprung an, dessen Bedingung nicht mehr gelesen wird; nächster Leser erst hinter `cmp byte [rax+8],0` (0x1426D8BF5). Dazwischen steht nur, was für ein `mov` steht | Zerlegung exe + Live |
+| rcx frei? | **nicht benutzt**: der Thunk bei 0x1426D8BE8 ist nicht gelesen; aus dem Originalbefehl folgt nur, dass er rcx schreibt | Vorsicht statt Annahme |
+| Stack | wie 15. Lesung (kein push/pop zwischen 0x1426D8BE2 und …BE8): `[rsp+0x140]` Maske, `[rsp+0x48]` E, `[rsp+0x58]` Ped; die Höhle schreibt nur die Maske | 15. Lesung a) |
+| Maske/Waffe/Ped gültig? | wie an der alten Stelle – zwischen 0x1426D8BE2 und …BE8 liegt nur der ersetzte Befehl | 15. Lesung a) |
+
+Die Höhle: wie v0.16.0, rcx → rax (`test eax` als `F7 C0`, gleiche Längen), am Ende `mov rax, 0x…B2C (aus den
+gelesenen Bytes: Stelle+6+disp) ; mov eax,[rax] ; jmp 0x1426D8BE8`. Zurückgelesen: 296 Byte, 44 Befehle, berührt nur
+rax/eax/Flags (rsp nur als Basis). Test-Rahmen nativ: 560 Fälle (2 Modi × scharf × 5 Waffen × 14 Masken × Spieler
+ja/nein), alle richtig; rcx/rdx unverändert; eax = geladener Wert, obere Hälfte 0; Zähler 264/50/16/66/132 = Soll.
+
+### Signaturen
+
+Neu: `84 C0 75 11 48 8D 8C 24 E0 00 00 00 48 23 51 60 E8 ?? ?? ?? ?? 8B 05` + 13 Platzhalter (disp32 und die 9 Bytes
+des gs:-Befehls) + `48 8B 04 C1 80 B8 08 00 00 00 00 75 05 E8`. Beginnt bei 0x1426D8BCD, also hinter dem imm32 von
+`explosion_ansatz`. exe: 1 Treffer; Live-Bytes: passt.
+
+Alle 19 Signaturen des Mods (per Skript aus der Quelle gelesen, in der exe gesucht, Trefferbereich zerlegt): je
+1 Treffer; kein gs:/fs:-Befehl und kein festes Byte 65 in einem Trefferbereich (nur `kSigGameTime` enthält `int3`-
+Füllbytes, im Spiel seit v0.13 gefunden). Eigene Patch-Bytes: `kSigCave` (v0.14-Höhle) und `kSigBlastAttach`
+(`explosion_ansatz`) enthalten jeweils nur die Bytes ihres **eigenen** Patches. `kSigRollWeapons`
+(0x1426E0049..0x1426E0076) ohne gs:-Befehl; ihr Ziel 0x140019DA0 (`89 0A C3`) ebenso.
+
+### Grenzen (ehrlich)
+
+- Live gelesen sind nur die 0x50 Byte um die Stelle. Dass der Emulator **nur** gs:-Zugriffe ersetzt, ist
+  [Vermutung]; die übrigen Signaturen sind dadurch gestützt, dass sie im Lauf ohne FEHLER gefunden wurden –
+  `kSigRollWeapons` und ihr Ziel wurden im Spiel noch nie geprüft (v0.16.0 brach vorher ab). Passt etwas nicht,
+  meldet das Plugin `FEHLER …` und ändert nichts.
+- Die Sprungziel-Suche lief über die exe, nicht über das geladene Abbild (Emulator-Thunks springen zurück hinter
+  ihren Aufruf, nicht in fremde Befehle – [Vermutung]).
+
