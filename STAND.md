@@ -45,6 +45,7 @@ Langsam über Bein/Kopf rollen bringt weiter nichts (Rad-Weg braucht Rad-Zeit, G
 | Über Bein/Kopf fahren wirkt (Abriss, Kopf platzt) | Quetsch-Funktion 0x142D8AEE0: Bruch ab ~10–17, Abriss ab ~64–77, Grenzen 80/100/220/350 aus 0x141A10520 |
 | Ganzes Glied bleibt als ein Stück | nichts gelesen |
 | Messung: Abriss durch Auto-Kontakt oder Objekt-Aufprall trennen (Waffen-Hash je Wurf loggen) | Höhle kennt den Hash, loggt ihn nicht |
+| Abriss schon im Moment des Auto-Kontakts statt 0,3–1 s danach (Kevin 11.12.: „beim Rammen noch alles dran, am Boden ab“) | Log ped 31D8: Kontakt 18:24:47.048, Tod .313, erster Abriss bis .564, zweiter bis 48.071; Wurf läuft erst in Zustand 3–6 |
 
 ## Alter Testplan v0.16.1 – Rammen trennt ein ganzes Glied ab
 
