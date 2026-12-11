@@ -57,6 +57,26 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 
 Auswerten per Skript: `D:\gta6-mods\werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`.
 
+## Neu in v0.15.0 (Mess-Version fürs Rammen, kein neuer Spielcode-Patch)
+
+| Schalter | Standard | Wirkung | Rückweg |
+|---|---|---|---|
+| `fahrzeug_x3`, `fahrzeug_immer`, `fahrzeug_aufprall`, `fahrzeug_ganzes_glied` | 0 (waren 1 / 1 / 1 / `immer`) | Standard im Code ist jetzt das Original. Eine vorhandene ini gilt weiter. | Zeile in der ini auf den alten Wert stellen |
+| `messung_fahrzeug` | 1 | zusätzlich die Quetsch-Einträge des Spiels lesen (nur Lesen, braucht `log=1`) | `messung_fahrzeug=0` |
+
+Log-Zeilen dazu:
+
+- `better-gore: quetsch ped=… wert_max=… wert_jetzt=… teil=… eintraege=a->b bruch_merker=a->b stufe=bruch|eintrag_weg(abriss_oder_ablauf)|ueber_10|keine tempo=… zustand=… tot=… teile=0x…`:
+  Kontakt-Wert des Spiels, solange ein Rad auf einem Körperteil steht (Grenze des Spiels: 80/100/220/350)
+- `better-gore: quetsch-ruecksetzer ped=… vor_ms=… takt_ms=…`: das Spiel hat den Wert zurückgesetzt (kein Abriss)
+- `better-gore: teile-neu ped=… neu=0x… nr=… klasse=glied|abschnitt spur=quetsch_bruch|quetsch_eintrag_weg|aufprall_stempel|quetsch_ruecksetzer|explosion|schuss|keine quetsch=gelesen|unbekannt …`:
+  je neuem Stück; `klasse=glied` = Bruch (Stücke 0xF..0x16), `abschnitt` = echtes Stück ab; `spur` ist ein zeitliches
+  Indiz, kein Beweis
+- `better-gore: bilanz-fahrzeug: aufprall_abriss=… quetsch_ruecksetzer=… quetsch(…) teile_neu(…)`: jede Minute
+- `aufprall-abriss vorbereitet …` hat zusätzlich `quelle=…`
+
+Hintergrund: `recherche-quetsch-stufen.md`.
+
 ## ini-Schalter (neu in v0.14.0)
 
 | Schalter | Standard | Wirkung | Rückweg |

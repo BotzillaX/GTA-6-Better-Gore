@@ -81,6 +81,18 @@
 //       upper arm bone: nothing came off). ini explosion_ansatz turns that one mask into "keep all" (imm32, like the
 //       other value patches). The table dump prints the flag per weapon variant (glied_ansatz=).
 //   See "limb cave for blasts" below. [eigene Loesung]
+//   v0.15 (Kevin 11.12.2026: grenades are solved with v0.14 - "funktioniert eindeutig"; open: ramming. Split run
+//   17:04-17:14 with fahrzeug_immer=0 / fahrzeug_x3=0: the open fractures still come, never a limb off, also at 337 km/h).
+//   13. Lesung (recherche-quetsch-stufen.md): the crush function 0x142D8AEE0 keeps a value per contact entry that grows
+//   only while a WHEEL of a vehicle lies on the body part from above; fracture stage at 10.0 (mode 1), tear stage at
+//   80 / 100 / 220 / 350 by body part (0x141A10520, mode 0 = the hit piece). A bumper hit never makes it grow. Which
+//   of the game's mode-1 callers sets the fractures when ramming (fracture stage 0x142D8BE37 or the gore decision's
+//   vehicle roll 0x1426D8506) could not be decided from the code -> NO new change to the game code in this version.
+//   (1) vehicle lab reads the crush entries of every ped nearby (line "quetsch ..."), logs every new piece bit with
+//       the traces seen right before it (line "teile-neu ... spur=..."), and no longer counts the crush function's
+//       stamp reset (comp+0xA60 = now - 500, 0x142D8CD1C) as a prepared tear (line "quetsch-ruecksetzer").
+//   (2) defaults back to the game's original for everything the runs showed to do nothing for ramming:
+//       fahrzeug_x3, fahrzeug_immer, fahrzeug_ganzes_glied, fahrzeug_aufprall = 0. The switches stay.
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -137,6 +149,13 @@
 //         sites 0x14582EA17 / 0x144BC49B2, search 0x140456DE0, use 0x1433A9A9D-0x1433A9B1E (checked again 11.12.2026);
 //         key = the ped object whose +0x9C is the id (0x1433A9741), i.e. shvi entity_ptr
 //     impact comp +0x10 bit 0x40, +0x4F0                            - same Lesung (0x1433AA58A / 0x1433AA592)
+//   Crush lab v0.15 (read only):
+//     contact entries of the crush function: list [comp+0xA70], block count u32 [comp+0xA68] & 0x0FFFFFFF, block =
+//         16 control bytes (0x80 = free) + 16 entries of 0x40 bytes; entry +0 body part number, +0x30 f32, +0x34 f32
+//         value, +0x38 u8 fracture mark                              - recherche-quetsch-stufen.md (13. Lesung): game code
+//         0x142D8B4AB-0x142D8B4FE (walk), 0x142D8B428-0x142D8B44B (new entry), 0x142D8BDDD-0x142D8BE4D (stages);
+//         rebuilt with ReadProcessMemory like the keeper read of v0.13
+//     stamp reset: comp+0xA60 = now - 500 at 0x142D8CD1C              - same Lesung / 12. Lesung (three writers)
 //   [Vermutung] marked in the code: the meaning of order+0x568 bit 4 (second way into the tear) is not known; that the
 //   bones Kevin saw are the 80 % "hit section" branch is not proven (v0.12 lab shows it, see "whole limb on impact");
 //   the piece numbers used for "glied_vorher_dran" before the lab has learned them (thigh L/R = 9/12, upper arm L/R =
@@ -183,12 +202,12 @@ struct Settings {
     float boomFactor = 8.0f;    // gore_explosion: gore counter gain of throwables / heavy weapons (1 = game original)
     float boomRange = 3.0f;     // explosion_reichweite: stage limits of explosion tables x this (1 = game original)
     float boomChance = 2.0f;    // explosion_chance: stage chances of explosion tables x this, at most 1.0
-    bool carX3 = true;          // fahrzeug_x3: change the game's vehicle limb roll at all (0 = game original)
+    bool carX3 = false;         // fahrzeug_x3: change the game's vehicle limb roll at all (0 = game original; default off since v0.15)
     bool carFull = true;        // fahrzeug_wurf: voll = roll always won (x30.5), 3 = x3.05 like v0.9
-    bool carAlways = true;      // fahrzeug_immer: vehicle chance also for peds still standing when hit
-    bool carImpact = true;      // fahrzeug_aufprall: the collision's own limb tear also for peds still standing (v0.11)
+    bool carAlways = false;     // fahrzeug_immer: vehicle chance also for peds still standing when hit (default off since v0.15)
+    bool carImpact = false;     // fahrzeug_aufprall: the collision's own limb tear also for peds still standing (v0.11; default off since v0.15)
     bool carLab = true;         // messung_fahrzeug: one line per impact tear / death with speed + state (needs log=1)
-    int carWhole = 2;           // fahrzeug_ganzes_glied: 2 = immer (1.0), 1 = halb (0.5), 0 = game original (0.2) (v0.12)
+    int carWhole = 0;           // fahrzeug_ganzes_glied: 2 = immer (1.0), 1 = halb (0.5), 0 = game original (0.2) (v0.12; default 0 since v0.15)
     float bulletFactor = 1.0f;  // gore_kugeln: gore counter gain of all other guns (1 = game original)
     bool dumpTables = true;     // tabellen_log: write every gore table into the log once
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
@@ -234,21 +253,24 @@ void ReadIni(const std::string& path) {
              "# Explosionen: Reichweite der Gore-Stufen mal X und Chance je Stufe mal X (hoechstens 100 %). 1 = Original.\n"
              "explosion_reichweite=3\n"
              "explosion_chance=2\n"
-             "# Fahrzeuge: der Abriss-Wurf des Spiels wird leichter gemacht. 0 = Wurf wie im Original (Chance 25 %).\n"
-             "fahrzeug_x3=1\n"
+             "# Fahrzeuge (Rammen): seit v0.15 stehen alle vier Fahrzeug-Schalter auf 0 = Originalspiel. Die Laeufe vom 11.12.\n"
+             "# haben gezeigt: sie trennen beim Anfahren kein Glied ab (nur offene Brueche, und die kommen vom Spiel selbst).\n"
+             "# fahrzeug_x3=1: der Abriss-Wurf des Spiels wird leichter gemacht. 0 = Wurf wie im Original (Chance 25 %).\n"
+             "fahrzeug_x3=0\n"
              "# fahrzeug_wurf=voll: der Wurf gelingt immer (100 %), =3: dreimal so leicht wie im Original (76 %).\n"
              "# Gilt nur, wenn fahrzeug_x3=1.\n"
              "fahrzeug_wurf=voll\n"
              "# fahrzeug_immer=1: der Wurf gilt auch, wenn der NPC beim Aufprall noch steht oder laeuft (Anfahren).\n"
              "# 0 = wie im Original: nur wenn er schon am Boden liegt. Abgerissen wird weiter nur bei toedlichem Aufprall.\n"
-             "fahrzeug_immer=1\n"
+             "fahrzeug_immer=0\n"
              "# fahrzeug_aufprall=1: der Abriss, den das Spiel beim Zusammenstoss selbst vorbereitet, wird auch ausgefuehrt,\n"
              "# wenn der NPC beim Aufprall noch steht oder laeuft (v0.11). 0 = wie im Original: nur wenn er schon am Boden liegt.\n"
-             "fahrzeug_aufprall=1\n"
+             "fahrzeug_aufprall=0\n"
              "# fahrzeug_ganzes_glied: was der Aufprall-Abriss abtrennt. immer = immer das ganze Glied (v0.12),\n"
              "# halb = halbe-halbe ganzes Glied / nur das getroffene Stueck, 0 = wie im Original (20 % ganzes Glied)\n"
-             "fahrzeug_ganzes_glied=immer\n"
-             "# messung_fahrzeug=1: je Aufprall-Abriss und je Tod eine Zeile mit Tempo und Zustand ins shvi.log (braucht log=1)\n"
+             "fahrzeug_ganzes_glied=0\n"
+             "# messung_fahrzeug=1: Fahrzeug-Messung ins shvi.log (braucht log=1): je Tod, je vorbereitetem Aufprall-Abriss,\n"
+             "# je Quetsch-Kontakt (Rad auf dem Koerperteil: Wert, Bruch-Merker) und je neu fehlendem Stueck eine Zeile (v0.15)\n"
              "messung_fahrzeug=1\n"
              "gore_kugeln=1\n"
              "# Obergrenze: Jede Gore-Stufe gilt nur bis zu einem Schaden. Ist ein Treffer staerker als die hoechste Stufe,\n"
@@ -1311,9 +1333,11 @@ void ResolveCarLab() {
     if (n == 1) g_stateTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 17, 4));
     ResolveParts();
     g_hasSpeed = shvi::native_exists("GET_ENTITY_SPEED") && shvi::native_exists("GET_VEHICLE_PED_IS_USING");
-    Log("fahrzeug-messung: an, komponente %ls+0x%llX, spielzeit %s, zustand %s, tempo %s, teile %s, verwalter %s", g_mod.name,
-        static_cast<unsigned long long>(comp - g_mod.base), g_gameTime ? "ok" : "FEHLT", g_stateTable ? "ok" : "FEHLT",
-        g_hasSpeed ? "ok" : "FEHLT", g_partsTable ? "ok" : "FEHLT", g_keeperGlobal ? "ok" : "FEHLT");
+    Log("fahrzeug-messung: an, komponente %ls+0x%llX, spielzeit %s, zustand %s, tempo %s, teile %s, verwalter %s, quetsch-eintraege "
+        "komp+0xA70 (nur lesen), ruecksetzer %s",
+        g_mod.name, static_cast<unsigned long long>(comp - g_mod.base), g_gameTime ? "ok" : "FEHLT", g_stateTable ? "ok" : "FEHLT",
+        g_hasSpeed ? "ok" : "FEHLT", g_partsTable ? "ok" : "FEHLT", g_keeperGlobal ? "ok" : "FEHLT",
+        g_gameTime ? "erkannt" : "NICHT erkennbar (spielzeit fehlt)");
 }
 
 std::uint32_t PedId(const Ref& ped) {
@@ -1423,6 +1447,50 @@ const char* KeeperText(const KeeperInfo& k) {
 }
 std::int32_t Counter4(const Ref& ped);  // limb counter 4 (C+0x128), -1 = unknown; defined at the limb lab
 
+// v0.15: the contact entries of the crush function 0x142D8AEE0 (recherche-quetsch-stufen.md, 13. Lesung). Read only.
+//   L = [comp+0xA70], blocks = u32 [comp+0xA68] & 0x0FFFFFFF, block = 0x410 bytes: 16 control bytes (0x80 = free, the
+//   game's own walk 0x142D8B4C2 skips exactly that value), then 16 entries of 0x40 bytes:
+//   +0 body part number, +0x30 f32, +0x34 f32 value (grows while a wheel lies on the part, fracture stage at 10.0, tear
+//   stage at 80..350), +0x38 u8 fracture mark (set once by the fracture stage, 0x142D8BE4D).
+// One ReadProcessMemory per block; a failed read or an implausible size -> known = false ("quetsch=unbekannt").
+struct CrushInfo {
+    bool known = false;
+    int entries = 0, marks = 0;  // used entries / entries whose fracture mark is set
+    float top = -1.0f;           // highest value of all entries (-1 = none)
+    int topPart = -1;            // body part number of that entry
+};
+CrushInfo Crush(std::uintptr_t C) {
+    CrushInfo k;
+    std::uint32_t blocks = 0;
+    std::uintptr_t L = 0;
+    if (!C || !RdOk(C + 0xA68, &blocks) || !RdOk(C + 0xA70, &L)) return k;
+    blocks &= 0x0FFFFFFFu;
+    if (blocks > 8 || (blocks && !L)) return k;  // more than 128 places: not the list we read in the game code
+    static std::uint8_t block[0x410];
+    for (std::uint32_t b = 0; b < blocks; ++b) {
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(L + b * 0x410ull), block, sizeof(block), &got) ||
+            got != sizeof(block))
+            return k;
+        for (int i = 0; i < 16; ++i) {
+            if (block[i] == 0x80) continue;
+            const std::uint8_t* e = block + 0x10 + i * 0x40;
+            float value = 0;
+            std::memcpy(&value, e + 0x34, 4);
+            if (!(value >= -1.5f && value < 1.0e7f)) continue;  // NaN or nonsense: not an entry as we know it
+            ++k.entries;
+            if (e[0x38] == 1) ++k.marks;
+            if (value > k.top) k.top = value, k.topPart = e[0];
+        }
+    }
+    k.known = true;
+    return k;
+}
+int g_resets = 0, g_crushLines = 0, g_crushBreaks = 0, g_crushGone = 0;
+int g_newLines = 0, g_newLimb = 0, g_newSection = 0, g_traceCrush = 0, g_traceStamp = 0, g_traceNone = 0;
+std::uint32_t g_anyBlastMs = 0;  // last blast the tracker saw (trace for "teile-neu")
+std::uint32_t g_lastShotMs = 0;  // last shot of the player (OnShot)
+
 // player speed: every 100 ms, the highest value of the last 2 s counts (the impact itself slows the car down)
 struct SpeedSample { std::uint32_t ms; float kmh; };
 SpeedSample g_speed[24] = {};
@@ -1451,6 +1519,11 @@ struct Probe {
     std::int32_t c4 = -1;
     std::uint32_t flag40 = 0, t4F0 = 0, tearFlag40 = 0, tearT4F0 = 0;
     int tearKeeperBones = -1;
+    // v0.15 crush lab: entries seen at the last tick, highest value since the last "quetsch" line, traces for "teile-neu"
+    bool qKnown = false;
+    int qEntries = 0, qMarks = 0, qPart = -1;
+    float qLast = -1.0f, qMax = -1.0f, qLogged = -1.0f;
+    std::uint32_t qLineMs = 0, qBreakMs = 0, qGoneMs = 0, resetMs = 0;
 };
 std::vector<Probe> g_probes;
 
@@ -1464,6 +1537,7 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
         pr = &g_probes.back();
         pr->ped = p;
     }
+    const std::uint32_t gap = pr->known ? now - pr->seenMs : 0;  // ms since we looked at this ped the last time
     pr->seenMs = now;
     const std::uint32_t id = PedId(p);
     const std::uintptr_t C = ImpactComp(id);
@@ -1474,7 +1548,71 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
     // v0.12: result of the last prepared tear, 1 s later (the order worker runs after the collision): which pieces the
     // game really applied (D+0x180 new bits). "keins" = 0x1433A8E00 refused (or the ped was out of reach).
     // A second tear within that second closes the first one with the mask seen before it.
-    const bool newTear = pr->known && C && stamp != pr->stamp;
+    // v0.15: comp+0xA60 has three writers (12. Lesung). The collision handler (0x14382AFD4) and 0x142D79AD7 write "now"
+    // when they prepare a tear; the crush function writes "now - 500" when it drops a contact value (0x142D8CD1C). A stamp
+    // that is already 500 ms old although we looked less than that ago can only be the reset - it is no prepared tear.
+    const bool stampNew = pr->known && C && stamp != pr->stamp;
+    const std::uint32_t stampAge = g_gameTime ? Rd<std::uint32_t>(g_gameTime) - stamp : 0u;
+    const bool reset = stampNew && g_carLab && g_gameTime && stampAge >= 500 && stampAge < 600000 && stampAge > gap + 50;
+    const bool newTear = stampNew && !reset;
+    if (reset) {
+        ++g_resets;
+        pr->resetMs = now;
+        Log("quetsch-ruecksetzer ped=%s vor_ms=%u takt_ms=%u zustand=%d tot=%d (stempel = jetzt-500 aus der quetsch-funktion, kein "
+            "vorbereiteter abriss)",
+            Id(p), stampAge, gap, state, dead ? 1 : 0);
+    }
+    // v0.15 crush lab: one line when the fracture stage ran (mark 0 -> 1), when an entry at fracture level or above is
+    // gone (the tear stage erases its entry; so does the 10-s timeout), and at most once a second while the value moves.
+    if (g_carLab) {
+        const CrushInfo q = Crush(C);
+        if (q.known) {
+            if (q.top > pr->qMax) pr->qMax = q.top, pr->qPart = q.topPart;
+            const bool broke = pr->qKnown && q.marks > pr->qMarks;
+            const bool gone = pr->qKnown && pr->qLast >= 10.0f && q.entries < pr->qEntries;
+            if (broke) pr->qBreakMs = now, ++g_crushBreaks;
+            if (gone) pr->qGoneMs = now, ++g_crushGone;
+            const bool moved = pr->qMax >= 1.0f && now - pr->qLineMs >= 1000 && std::fabs(pr->qMax - pr->qLogged) > 0.5f;
+            if (broke || gone || moved) {
+                ++g_crushLines;
+                Log("quetsch ped=%s wert_max=%.1f wert_jetzt=%.1f teil=%d eintraege=%d->%d bruch_merker=%d->%d stufe=%s tempo=%.0f km/h "
+                    "zustand=%d tot=%d teile=0x%llX",
+                    Id(p), pr->qMax, q.top, pr->qPart, pr->qEntries, q.entries, pr->qMarks, q.marks,
+                    broke ? "bruch" : gone ? "eintrag_weg(abriss_oder_ablauf)" : pr->qMax >= 10.0f ? "ueber_10" : "keine", SpeedKmh(now),
+                    state, dead ? 1 : 0, static_cast<unsigned long long>(parts));
+                pr->qLineMs = now;
+                pr->qLogged = pr->qMax;
+                pr->qMax = q.top;  // "wert_max" = highest value since the last line
+                pr->qPart = q.topPart;
+            }
+            if (!q.entries && !pr->qEntries) pr->qMax = pr->qLogged = -1.0f;
+            pr->qEntries = q.entries;
+            pr->qMarks = q.marks;
+            pr->qLast = q.top;
+        }
+        pr->qKnown = q.known;
+        // every new piece bit, whoever set it, with the traces of the last second (the crush lab above ran first)
+        const std::uint64_t fresh = (partsOk && pr->partsKnown) ? parts & ~pr->parts : 0;
+        if (fresh) {
+            const bool tCrush = pr->qBreakMs && now - pr->qBreakMs <= 1000, tGone = pr->qGoneMs && now - pr->qGoneMs <= 1000;
+            const bool tStamp = newTear || (pr->tearMs && now - pr->tearMs <= 1500);
+            const bool tReset = pr->resetMs && now - pr->resetMs <= 1500;
+            const bool tBlast = g_anyBlastMs && now - g_anyBlastMs <= 1500, tShot = g_lastShotMs && now - g_lastShotMs <= 1000;
+            ++g_newLines;
+            if (fresh & kWholeLimbBits) ++g_newLimb;
+            if (fresh & kSectionBits) ++g_newSection;
+            if (tCrush || tGone) ++g_traceCrush;
+            if (tStamp) ++g_traceStamp;
+            if (!tCrush && !tGone && !tStamp && !tBlast && !tShot) ++g_traceNone;
+            Log("teile-neu ped=%s neu=0x%llX nr=%s klasse=%s spur=%s%s%s%s%s%s%s quetsch=%s wert_jetzt=%.1f merker=%d tempo=%.0f km/h "
+                "zustand=%d tot=%d dist=%.1f",
+                Id(p), static_cast<unsigned long long>(fresh), BitList(fresh), PartsClass(fresh), tCrush ? "quetsch_bruch " : "",
+                tGone ? "quetsch_eintrag_weg " : "", tStamp ? "aufprall_stempel " : "", tReset ? "quetsch_ruecksetzer " : "",
+                tBlast ? "explosion " : "", tShot ? "schuss " : "",
+                (tCrush || tGone || tStamp || tReset || tBlast || tShot) ? "" : "keine", pr->qKnown ? "gelesen" : "unbekannt", pr->qLast,
+                pr->qMarks, SpeedKmh(now), state, dead ? 1 : 0, dist);
+        }
+    }
     if (pr->tearOpen && (now - pr->tearMs >= 1000 || newTear)) {
         pr->tearOpen = false;
         const std::uint64_t seen = newTear ? pr->parts : parts;
@@ -1504,9 +1642,11 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
         const KeeperInfo keeper = Keeper(p);  // may already hold the new bones if the order worker ran in this tick
         pr->tearKeeperBones = keeper.known ? static_cast<int>(keeper.bones) : -1;
         ++g_tears;
-        Log("aufprall-abriss vorbereitet ped=%s vor_ms=%u tempo=%.0f km/h zustand_vorher=%d jetzt=%d tot=%d teile_vorher=0x%llX fix=%s",
-            Id(p), g_gameTime ? Rd<std::uint32_t>(g_gameTime) - stamp : 0u, SpeedKmh(now), pr->aliveState, state, dead ? 1 : 0,
-            static_cast<unsigned long long>(pr->parts), g_carImpact ? "an" : "aus");
+        Log("aufprall-abriss vorbereitet ped=%s vor_ms=%u tempo=%.0f km/h zustand_vorher=%d jetzt=%d tot=%d teile_vorher=0x%llX fix=%s "
+            "quelle=%s",
+            Id(p), stampAge, SpeedKmh(now), pr->aliveState, state, dead ? 1 : 0, static_cast<unsigned long long>(pr->parts),
+            g_carImpact ? "an" : "aus",
+            !g_gameTime ? "unbekannt" : stampAge >= 500 ? "unklar(takt_zu_lang)" : "aufprall(handler_oder_0x142D78DD0)");
     }
     pr->parts = parts;
     pr->partsKnown = partsOk;
@@ -1539,7 +1679,7 @@ struct Corpse {
 std::vector<Corpse> g_corpses;
 std::vector<Ref> g_alive, g_buf(512);
 int g_deaths = 0, g_shots = 0, g_corpseShots = 0, g_lateShots = 0;
-std::uint32_t g_lastShotMs = 0, g_statMs = 0;
+std::uint32_t g_statMs = 0;
 
 void TrackDeaths(const Ref& me, std::uint32_t now) {
     int n = shvi::world_get_all(SHVI_ENTITY_PED, g_buf.data(), static_cast<int>(g_buf.size()));
@@ -1594,6 +1734,12 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
             g_tearSection, g_tearAttach, g_tearKeeper, g_blasts, g_blastLines, g_blastSection, g_blastWhole, g_blastGone, g_blastOn,
             g_blastNoEvent, g_blastUnknown, static_cast<unsigned long long>(CaveCount(kCavePass)),
             static_cast<unsigned long long>(CaveCount(kCaveBoom)));
+        // v0.15: aufprall_abriss above no longer counts the stamp resets of the crush function
+        if (g_carLab)
+            Log("bilanz-fahrzeug: aufprall_abriss=%d quetsch_ruecksetzer=%d quetsch(zeilen=%d bruch=%d eintrag_weg=%d) teile_neu(zeilen=%d "
+                "glied=%d abschnitt=%d spur_quetsch=%d spur_stempel=%d spur_keine=%d)",
+                g_tears, g_resets, g_crushLines, g_crushBreaks, g_crushGone, g_newLines, g_newLimb, g_newSection, g_traceCrush,
+                g_traceStamp, g_traceNone);
     }
 }
 
@@ -1923,6 +2069,7 @@ void BlastClose(bool advance) {
 using V3 = decltype(N::GET_ENTITY_COORDS(Ref{}, false));
 void BlastOpen(const Ref& me, const V3& mp, std::uint32_t now) {
     ++g_blasts;
+    g_anyBlastMs = now ? now : 1;
     g_bw.open = true;
     g_bw.event = false;
     g_bw.deadline = now + kBlastWaitMs;

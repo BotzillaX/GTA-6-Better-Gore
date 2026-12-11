@@ -1,10 +1,15 @@
 # Stand: Better Gore
 
 - **Status:** in-arbeit
-- **Version:** 0.14.0 – wie 0.13.0, dazu die Code-Höhle für Explosionen (`explosion_mehrere_glieder`, Kevins „Weg 2“) und
-  `explosion_ansatz` (Explosionen dürfen die Stücke am Rumpf abtrennen); `explosion_gezielt` Standard 0. Gebaut 11.12.2026,
-  **noch nicht installiert, noch nicht getestet**. Rückfall: v0.13.0 in `releases\` (installiert seit 16:11).
-- **Installierte ini (Stand 11.12. 16:11):** `explosion_gezielt=1`, `messung_explosion=1`, `fahrzeug_ganzes_glied=0` (gelesen 11.12. nach dem v0.13-Lauf).
+- **Version:** 0.15.0 – **Mess-Version fürs Rammen**. Granaten-Teil wie 0.14.0 (unverändert). Kein neuer Patch im
+  Spielcode. Neu: Messung der Quetsch-Einträge (`quetsch`, `quetsch-ruecksetzer`, `teile-neu`, `bilanz-fahrzeug`);
+  Standard im Code für `fahrzeug_immer`, `fahrzeug_x3`, `fahrzeug_aufprall`, `fahrzeug_ganzes_glied` = aus (Original),
+  die Schalter bleiben. Gebaut 11.12.2026, **noch nicht installiert, noch nicht getestet**. Rückfall: v0.14.0 in
+  `releases\` (installiert, von Kevin getestet).
+- **Installierte ini (gelesen 11.12. nach dem Trennlauf 17:04–17:14):** `fahrzeug_x3=0`, `fahrzeug_immer=0`,
+  `fahrzeug_aufprall=1`, `fahrzeug_ganzes_glied=0`, `explosion_gezielt=0`, `explosion_mehrere_glieder=wechsel`,
+  `explosion_glied_teile=alle`, `explosion_ansatz=1`, `tabellen_log=0`. Eine vorhandene ini gilt vor dem Standard im
+  Code: `fahrzeug_aufprall=1` bleibt also an, bis die Zeile geändert wird.
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
 
 ## Wie es funktioniert
@@ -12,7 +17,64 @@ Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-B
 wird beim Start per eindeutiger Signatur gefunden, geprüft (muss 10000 sein) und auf den ini-Wert gesetzt; beim Entladen
 zurück. Gore-Tabellen der Waffen: Zuwachs mal Faktor, alle 30 s geprüft, beim Entladen zurück.
 
-## Nächster Test (v0.14.0) – Code-Höhle: mehrere Glieder je Explosion
+## Nächster Test (v0.15.0) – messen: woher kommt der Bruch beim Rammen?
+
+- Soll (Kevin 11.12.): beim schnellen Rammen geht sichtbar ein Glied ab (wie bei durchdrehenden Reifen auf dem Bein).
+- Ist (Trennlauf 17:04–17:14, alle Fahrzeug-Schalter außer `fahrzeug_aufprall` aus): nur Brüche (Stücke 0x15, 0x11,
+  0xF), kein Glied ab. Die Brüche macht das Spiel selbst, nicht der Mod.
+- Gelesen (recherche-quetsch-stufen.md, 13. Lesung):
+  - Die Quetsch-Funktion 0x142D8AEE0 hat zwei Stufen: **Bruch** (Modus 1, Stücke 0xF..0x16, Aufruf 0x142D8BE37) und
+    **Abriss** (Modus 0, das getroffene Stück, ohne Kürzung). Die Grenze T liefert 0x141A10520 je Körperteil-Tag:
+    80 / 100 / 220 / 350, und nur wenn das Fahrzeug schwer genug ist (Masse > 209 / 700 / 1200), sonst −1.
+  - Der Kontakt-Wert `[Eintrag+0x34]` wächst **nur**, solange ein Rad auf dem Körperteil steht (Weg A:
+    `dt·0,036 · Masse · (1,7·|v| + …) / n`), und klingt mit `dt·0,5` je Bild ab. Ein kurzer Stoß bei 337 km/h hat
+    kaum Rad-Zeit auf dem Teil → der Wert erreicht T nicht. Das erklärt „Reifen durchdrehen → Glied ab“.
+  - Modus 1 (Bruch) rufen genau vier Stellen: 0x14382AFB0 (Handler, 20 %), 0x142D79AB2 (20 %), 0x142D8BE37
+    (Bruch-Stufe, fest), 0x1426D8506 (Fahrzeug-Wurf, fest).
+  - **Nicht eindeutig:** welche der vier den Bruch beim Rammen macht. Handler sehr unwahrscheinlich (8 von 8 Modus 1
+    bei 20 % Chance). Übrig: Bruch-Stufe oder Fahrzeug-Wurf [Vermutung].
+- Folge (Abbruchregel des Auftrags): **nichts am Spielcode gebaut.** v0.15.0 misst, welche Stelle es ist.
+
+| Nr | Schritt (Kevin spielt normal) | Erwartete Log-Zeile / Beobachtung | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 1 | Spiel geladen | `better-gore: geladen v0.15.0` | | | |
+| 2 | Spiel geladen | `better-gore: fahrzeug-messung: an, … quetsch-eintraege komp+0xA70 (nur lesen), ruecksetzer erkannt` (`NICHT erkennbar (spielzeit fehlt)` → Messung unvollständig, nicht testen) | | | |
+| 3 | Spiel geladen | `fahrzeug-wurf: aus`, `fahrzeug-immer: aus`, `fahrzeug-ganzes-glied: aus`; `fahrzeug-aufprall: aus` (wenn die ini auf 0 steht) bzw. `an … gelesen 12` (ini noch 1) | | | |
+| 4 | Spiel geladen | `explosion-mehrere-glieder: an (wechsel) …` und `explosion-ansatz: an …` wie in v0.14.0 | | | |
+| 5 | 5–10 NPCs schnell rammen (60 bis 300+ km/h), danach jeden kurz ansehen: Bruch / Glied ab / nichts | je neuem Stück `teile-neu ped=… nr=… klasse=glied\|abschnitt spur=… quetsch=gelesen wert_jetzt=… merker=… tempo=…`; dazu `quetsch ped=… wert_max=… stufe=…` | | | |
+| 6 | Einen liegenden NPC **langsam** überrollen (Rad über Arm/Bein) | `quetsch ped=… wert_max=… stufe=ueber_10\|bruch\|eintrag_weg(…)`; `wert_max` ist die Zahl, die mit T (80/100/220/350) zu vergleichen ist | | | |
+| 7 | Reifen 3 s auf einem Bein durchdrehen lassen (Kevins v0.9-Fall, Glied ab) | `quetsch … stufe=eintrag_weg(abriss_oder_ablauf)` und `teile-neu … klasse=abschnitt spur=quetsch_eintrag_weg` | | | |
+| 8 | Gegenprobe: 1 Granate neben eine Leiche, Pistole auf eine Leiche | `teile-neu … spur=explosion` bzw. `spur=schuss`; Granaten-Wirkung wie v0.14.0 | | | |
+| 9 | Nach einer Minute | `bilanz-fahrzeug: aufprall_abriss=… quetsch_ruecksetzer=… quetsch(zeilen=… bruch=… eintrag_weg=…) teile_neu(zeilen=… glied=… abschnitt=… spur_quetsch=… spur_stempel=… spur_keine=…)` | | | |
+
+Auswertung je `teile-neu`-Zeile aus Schritt 5 (per Skript zählen, steht auch in `bilanz-fahrzeug`):
+
+| Zeile | Bedeutung | Folge |
+|---|---|---|
+| `klasse=glied spur=quetsch_bruch` (Bruch-Merker 0→1 im selben Fenster) | Quelle = Bruch-Stufe 0x142D8BE37 | Kandidat (b): Bruch-Stufe auf Modus 0 (1 Byte), oder (a): Grenze senken; `wert_max` aus Schritt 6/7 sagt, wie weit |
+| `klasse=glied spur=keine` oder `spur=aufprall_stempel`, `quetsch=gelesen`, kein Quetsch-Eintrag | Quelle = Fahrzeug-Wurf 0x1426D8506 (oder 0x142D79AB2) [Indiz, kein Beweis des Aufrufers] | Kandidat (c): Fahrzeug-Wurf auf Modus 0 (1 Byte) |
+| `klasse=glied spur=aufprall_stempel` und `fahrzeug_aufprall=1` | Handler 0x14382AFB0 möglich | Lauf mit `fahrzeug_aufprall=0` wiederholen (trennt Handler von den anderen) |
+| `klasse=abschnitt spur=quetsch_eintrag_weg` | Abriss-Stufe lief (echter Abriss) | Soll erreicht – dann fehlt beim Rammen nur der Wert → Kandidat (a) |
+| `quetsch=unbekannt` | Einträge nicht lesbar (Layout stimmt im Spiel nicht) | Messung reparieren, nichts schließen |
+| `quetsch-ruecksetzer …` | Weg B hat den Wert auf 0 gesetzt (kein vorbereiteter Abriss) | zählt nicht als Abriss; häuft es sich → Weg B lesen |
+| keine `teile-neu`-Zeile, Kevin sieht Bruch | NPC außerhalb der Messung (Abtastung 250 ms, nur NPCs in der Nähe des Spielers) | Lauf wiederholen, näher bleiben |
+
+Achtung: `spur` ist ein zeitliches Indiz (gleiches 250-ms-Fenster), kein Beweis, welche Funktion gerufen hat. Sehr kurze
+Quetsch-Einträge (kürzer als ein Blick) kann die Messung verpassen.
+
+### Kandidaten nach der Messung (nicht gebaut, Kevin entscheidet)
+
+| Kandidat | Stelle | Änderung | Preis | Rückweg |
+|---|---|---|---|---|
+| (a) Grenze senken | 0x141A10520, vier Ladebefehle (0x141A10A45, 0x141A10B3D, 0x141A10A35, 0x141A10B2A) | disp32 auf eine vorhandene kleinere Konstante (20,0 bei 0x146159CE0 oder 10,0 bei 0x146159BD0); die Konstanten selbst sind geteilt (bis 1278 Leser) und bleiben | gilt für jeden Rad-Kontakt, auch langsames Überrollen und Parken auf einer Leiche; Funktion hat zwei weitere Aufrufer (0x142D79278, 0x143BAC877) – Wirkung dort nicht gelesen; hilft beim Rammen nur, wenn `wert_max` dort überhaupt über die neue Grenze kommt (Messung) | Schalter aus = Original-disp32 |
+| (b) Bruch-Stufe → Abriss | 0x142D8BE36 `01` → `00` (Signatur 1 Treffer bei 0x142D8BE2B) | Bruch-Stufe trennt das getroffene Stück ab statt zu brechen | jeder Bruch durch Rad-Kontakt wird ein Abriss, es gibt dann keinen Bruch mehr auf diesem Weg; das Stück ist das getroffene (Fuß/Unterarm möglich), nicht das ganze Glied | Schalter aus = `01` |
+| (c) Fahrzeug-Wurf → Abriss | 0x1426D8505 `01` → `00` (Signatur 1 Treffer bei 0x1426D84F8) | der Wurf der Gore-Entscheidung trennt das Stück ab statt „ganzes Glied“ (Modus 1) | wirkt nur zusammen mit dem Wurf (im Original selten, 25 % und nur am Boden); ändert auch Kevins v0.9.1-Fall „ganzes Bein ab“ | Schalter aus = `01` |
+| ganzes Glied in der Abriss-Stufe | 0x142D8C005 (8 Byte, Code-Höhle wie v0.14) | [eigene Lösung], ungetestet | zweite Höhle im Spielcode | Schalter aus |
+
+## Test v0.14.0 – Code-Höhle: mehrere Glieder je Explosion (erledigt: Ja)
+
+Ergebnis 11.12. (Kevin): „funktioniert eindeutig“. Log: `bilanz: … hoehle_durchlauf=3 hoehle_explosion=3`. Der Plan
+darunter bleibt als Beleg. Offen ist nur Kevins Wahl `wechsel` / `15` und `alle` / `ansatz`.
 
 - Soll (Kevin 11.12.): 2–3 Granaten neben/auf einer Leiche trennen alle vier Glieder ab.
 - Ist (v0.13.0, 16:15–16:22): 13 Granaten auf eine Leiche, 6 ohne Wirkung; die Stücke hingen am echten Treffer-Teil,
@@ -289,6 +351,16 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
   (H+0x48) ab; ob der Kopf dabei „platzt“ oder nur Glieder abgehen, ist nicht gelesen. Kein Teil dieser Version.
 
 ## Ergebnisse
+- v0.14.0 (11.12.): Granaten – Kevin: „funktioniert eindeutig“; `hoehle_durchlauf=3`, `hoehle_explosion=3` → **Ja**.
+- Trennlauf Rammen (11.12. 17:04–17:14, v0.14.0, `fahrzeug_x3=0`, `fahrzeug_immer=0`, `fahrzeug_ganzes_glied=0`,
+  `fahrzeug_aufprall=1`): weiter Brüche → die Brüche kommen **vom Spiel**, nicht von unseren Fahrzeug-Schaltern.
+  Im Log: 3 Stempel unter 500 ms, 1 Rücksetzer (`vor_ms=667`, wurde bis v0.14 als „abriss vorbereitet“ mitgezählt);
+  neue Stück-Bits 0x15, 0x11, 0xF (alle Modus 1 = Bruch); NPC beim Rammen in unter 250 ms von Zustand 0 auf 5;
+  lebende NPCs (Zustand 3) trotz `fahrzeug_aufprall=1`: nichts.
+- 13. Lesung (recherche-quetsch-stufen.md): Quetsch-Stufen, Grenze 80/100/220/350, Wert wächst nur unter einem Rad;
+  vier Stellen mit Modus 1; Quelle beim Rammen nicht eindeutig → v0.15.0 = Mess-Version, kein Spielcode-Patch.
+  `fahrzeug_aufprall` (v0.11): wirkt nur auf Aufträge des Handlers, an lebenden NPCs nie eine Wirkung gemessen →
+  Standard im Code jetzt 0.
 - v0.13.0 (11.12. 16:15–16:22): Granaten: 13 Stück auf eine Leiche, 6 ohne Wirkung, Stücke am echten Treffer-Teil statt
   an unserem Knochen → Nein. 12. Lesung: 3/6/9/12 = Hand/Fuß; Ansatz-Stücke 5/8/11/14 streicht das Spiel für
   Explosions-Waffen ohne Kennzeichen → v0.14.0 (Höhle + `explosion_ansatz`). Rammen über `fahrzeug_ganzes_glied`
@@ -345,11 +417,12 @@ und trotzdem nie ein Glied ab → dann greift die zweite Sperre (siehe offene Ve
 
 | Was | Wer | Reihenfolge |
 |---|---|---|
-| v0.14.0 installieren bei beendetem Spiel (`installieren.ps1 -Mod … -Version 0.14.0`), ini-Zeilen `explosion_mehrere_glieder=wechsel`, `explosion_glied_teile=alle`, `explosion_ansatz=1` ergänzen, `explosion_gezielt=0` setzen, Logbuch-Zeile | Leiter | 1 |
-| Startzeilen prüfen (Testplan Nr 1–4), **bevor** Kevin spielt: `FEHLER` → nicht testen | Leiter | 2 |
-| Test v0.14.0 oben, Schritte 5–9 in einem Lauf | Kevin | 3 |
-| shvi.log per Skript auswerten (`werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`; `explosion-teile` nach der Tabelle oben zählen), Tabelle füllen | Claude | 4 |
-| `wechsel` (2 Granaten) / `15` (1 Granate) / `alle` oder `ansatz`: nach dem Test festlegen | Kevin | 5 |
-| Aufprall: angehalten (v0.13: nur `glied` = Bruch). Weiter nur auf Kevins Wunsch: Patch aus recherche-aufprall-anzeige.md Punkt 4 | Kevin entscheidet | 6 |
+| v0.15.0 installieren bei beendetem Spiel (`installieren.ps1 -Mod … -Version 0.15.0`), Logbuch-Zeile | Leiter | 1 |
+| ini: `fahrzeug_aufprall` 0 (reiner Originallauf, trennt den Handler sauber ab) oder 1 lassen (wie im Trennlauf) – beide Seiten stehen in der Auswertungstabelle; `messung_fahrzeug=1`, `log=1` | Kevin entscheidet, Leiter trägt ein | 2 |
+| Startzeilen prüfen (Testplan Nr 1–4), **bevor** Kevin spielt: `FEHLER` oder `NICHT erkennbar` → nicht testen | Leiter | 3 |
+| Test v0.15.0 oben, Schritte 5–9 in einem Lauf | Kevin | 4 |
+| shvi.log per Skript auswerten (`werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`; `teile-neu` und `quetsch` nach der Tabelle oben zählen), Tabelle füllen | Claude | 5 |
+| Kandidat (a) / (b) / (c) / Höhle „ganzes Glied“ nach der Messung wählen | Kevin | 6 |
+| Granaten: `wechsel` (2 Granaten) / `15` (1 Granate) / `alle` oder `ansatz` festlegen | Kevin | 7 |
 
-Erledigt (alt): v0.13.0 installiert 16:11, getestet 16:15–16:22 (siehe Ergebnisse).
+Erledigt (alt): v0.13.0 installiert 16:11, getestet 16:15–16:22; v0.14.0 installiert und getestet (siehe Ergebnisse).

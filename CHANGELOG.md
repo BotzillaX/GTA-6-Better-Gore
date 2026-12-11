@@ -7,6 +7,39 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.15.0] - 11.12.2026
+
+Mess-Version fürs Rammen. Kein neuer Patch im Spielcode: die Lesung (recherche-quetsch-stufen.md, „13. Lesung“) konnte
+die Quelle der Brüche beim Rammen nicht eindeutig eingrenzen. Der Granaten-Teil aus v0.14.0 ist unverändert.
+
+### Hinzugefügt
+
+- Messung der Quetsch-Einträge des Spiels [eigene Loesung] (ini `messung_fahrzeug`, braucht `log=1`, nur Lesen per
+  ReadProcessMemory): Liste `[Komponente+0xA70]`, Blöcke zu 0x410 Byte, Eintrag +0 Körperteil, +0x34 Kontakt-Wert,
+  +0x38 Bruch-Merker (gelesen in 0x142D8AEE0). Nicht lesbar → `quetsch=unbekannt`, kein Absturz.
+- Log-Zeile `quetsch ped=… wert_max=… wert_jetzt=… teil=… eintraege=a->b bruch_merker=a->b stufe=… tempo=…`:
+  Maximum des Kontakt-Werts seit der letzten Zeile; `stufe=bruch` (Merker 0→1), `eintrag_weg(abriss_oder_ablauf)`,
+  `ueber_10`, `keine`.
+- Log-Zeile `teile-neu ped=… neu=0x… nr=… klasse=glied|abschnitt spur=… quetsch=gelesen|unbekannt …`: je neuem
+  Stück-Bit, mit der zeitlich passenden Spur (`quetsch_bruch`, `quetsch_eintrag_weg`, `aufprall_stempel`,
+  `quetsch_ruecksetzer`, `explosion`, `schuss`, `keine`).
+- Log-Zeile `quetsch-ruecksetzer ped=… vor_ms=…` und zweite Bilanz-Zeile `bilanz-fahrzeug: …`.
+
+### Geändert
+
+- Standard im Code jetzt Original (aus): `fahrzeug_x3=0`, `fahrzeug_immer=0`, `fahrzeug_aufprall=0`,
+  `fahrzeug_ganzes_glied=0`. Die Schalter bleiben; eine vorhandene ini gilt weiter. Grund: Trennlauf 11.12.
+  17:04–17:14 – die Brüche beim Rammen macht das Spiel selbst; `fahrzeug_aufprall` hat an lebenden NPCs nie eine
+  gemessene Wirkung gehabt.
+- Startzeile `fahrzeug-messung: an, …` nennt zusätzlich `quetsch-eintraege komp+0xA70 (nur lesen)` und
+  `ruecksetzer erkannt|NICHT erkennbar (spielzeit fehlt)`.
+
+### Behoben
+
+- Überzählung von `aufprall-abriss vorbereitet`: der Rücksetzer der Quetsch-Funktion (0x142D8CD01, setzt den Zeitstempel
+  auf „jetzt − 500 ms“) wurde als vorbereiteter Abriss gezählt. Er bekommt jetzt die eigene Zeile `quetsch-ruecksetzer`;
+  `aufprall-abriss vorbereitet` nennt `quelle=aufprall(handler_oder_0x142D78DD0)|unklar(takt_zu_lang)|unbekannt`.
+
 ## [0.14.0] - 11.12.2026
 
 Kevins „Weg 2“ (11.12.2026): Code-Höhle nur für Explosionen. Vorprüfung im Maschinencode: recherche-explosion.md,
