@@ -38,6 +38,33 @@ Im Log `shvi\shvi.log` beginnen alle Zeilen des Mods mit `better-gore:`.
 - `better-gore: aufprall-ergebnis ped=… teile_neu=0x… (ganzes_glied|stueck|anderes|keins) … ganzes_glied=ja|nein`: 1 s
   danach, was das Spiel wirklich abgetrennt hat (`keins` = abgelehnt)
 - `better-gore: tod ped=… ursache=… tempo=… km/h zustand_vorher=… abriss_vorbereitet=ja|nein teile=0x… (…) fix=an|aus`: je Tod
+- ab v0.13.0 hat `aufprall-ergebnis` zusätzlich `teile_nr=… klasse=abschnitt|glied rumpfnah=ja|nein verwalter_knochen=N
+  verwalter_maske=0x… verwalter_knochen_vorher=M dist=… aufprall_bit40=a->b aufprall_4F0=a->b` (`verwalter=unbekannt`,
+  wenn der Verwalter nicht lesbar ist). Wichtig: ein Bit in `teile` heißt nur „gebucht“, nicht „sichtbar ab“
+  (recherche-aufprall-anzeige.md).
+- `better-gore: explosion-glieder: an (gezielt), … jetzt 3314F242 (skel_l_thigh)`: Explosions-Knochen steht fest und
+  geht nach jeder Explosion reihum weiter (ini `explosion_gezielt`, v0.13.0); ohne `(gezielt)` = Zufall per Uhr
+- `better-gore: explosion-messung: an, knochen-wahl gezielt (reihum), teile ok, zaehler ok, verwalter ok, …`: Messung je
+  Explosion läuft (ini `messung_explosion`, braucht `log=1`)
+- `better-gore: explosion nr=… knochen=… (…) peds=… ziel=…`: Explosion erkannt, so viele NPCs/Leichen im Umkreis von 12 m
+- `better-gore: explosion-teile ped=… tot=… dist=… knochen=… (…) teile_vorher=0x… teile_nachher=0x… neu=0x… (stueck n |
+  ganzes_glied n | keins) zaehler4 a -> b glied_vorher_dran=ja|nein abbildung=gelernt|vermutet verwalter_knochen=…
+  spieler_dist=…`: Ergebnis je NPC höchstens 1 s nach der Explosion (`zaehler4 -1` = nicht lesbar)
+- `better-gore: explosion-gezielt: naechster knochen … ziel=… teile=… uebersprungen=n`: Knochen für die nächste Explosion
+- `better-gore: explosion-abbildung knochen=… -> stueck 0x…, n mal gesehen (gilt ab 2)`: gemessene Zuordnung Knochen → Stück
+- `better-gore: bilanz: … aufprall_abriss=… (…; glied=… abschnitt=… rumpfnah=… verwalter_mehr=…) explosionen=… (zeilen=…
+  stueck=… ganzes_glied=… keins_glied_fehlte=… keins_glied_dran=… keins_kein_ereignis=… unbekannt=…)`: jede Minute
+
+Auswerten per Skript: `D:\gta6-mods\werkzeuge\log-zaehlen.ps1 -Praefix better-gore -Ab hh:mm -Bilanz`.
+
+## ini-Schalter (neu in v0.13.0)
+
+| Schalter | Standard | Wirkung | Rückweg |
+|---|---|---|---|
+| `explosion_gezielt` | 1 | Explosions-Knochen fest bis zur nächsten Explosion, dann reihum Oberschenkel L/R, Oberarm L/R. Kein neuer Spielcode-Patch, nutzt den Patch von `explosion_glieder` (muss 1 sein). | `explosion_gezielt=0` = Zufall per 100-ms-Uhr wie bis v0.12 |
+| `messung_explosion` | 1 | Zeilen `explosion`, `explosion-teile`, `explosion-gezielt`, `explosion-abbildung` (braucht `log=1`). Nur Lesen. | `messung_explosion=0` |
+
+Alle älteren Schalter stehen mit Erklärung in der Beispiel-ini `releases\vX.Y.Z\better-gore.ini`.
 - `better-gore: spieler da …` / `kein spieler - zurueckgesetzt`
 
 ## Bauen

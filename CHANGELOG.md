@@ -7,6 +7,41 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+## [0.13.0] - 11.12.2026
+
+Nur Messung plus Vorschlag A aus recherche-explosion.md. Kein neuer Byte-Patch im Spielcode.
+
+### Hinzugefügt
+
+- `messung_explosion=1` (Standard an, braucht `log=1`): je erkannter Explosion (steigende Flanke
+  IS_EXPLOSION_IN_SPHERE, 40 m um den Spieler) eine Zeile `explosion nr=… knochen=… peds=… ziel=…` und je NPC/Leiche im
+  Umkreis von 12 m um die Explosion nach höchstens 1 s eine Zeile
+  `explosion-teile ped=… tot=… dist=… knochen=<hash> (<name>) teile_vorher=0x… teile_nachher=0x… neu=0x… (stueck n | ganzes_glied n | keins) zaehler4 a -> b glied_vorher_dran=ja|nein abbildung=gelernt|vermutet verwalter_knochen=… verwalter_maske=0x… spieler_dist=…`.
+  `dist` ist die kleinste Testkugel um den NPC, in der die Explosion liegt (Stufen 1/2/3/5/8/12 m), kein genauer Wert.
+  Bilanz: `explosionen=… (zeilen=… stueck=… ganzes_glied=… keins_glied_fehlte=… keins_glied_dran=… keins_kein_ereignis=… unbekannt=…)`.
+- `explosion_gezielt=1` (Standard an) [eigene Loesung]: Der Knochen am vorhandenen Patch 0x144BBDA14 wechselt nicht mehr
+  alle 100 ms per Zufall. Er steht fest, bis eine Explosion gesehen und ausgewertet ist, und geht dann reihum weiter:
+  Oberschenkel links/rechts, Oberarm links/rechts. Grund (recherche-explosion.md, 11. Lesung): eine Explosion trennt je
+  NPC genau ein Teil; der Zufall zielte oft auf ein schon fehlendes Glied (Rechnung: ≈ 20 Explosionen je Leiche, reihum 4).
+  Welche Stück-Nummer ein Knochen ergibt, sind Laufzeitdaten und **nicht belegt** – deshalb reihum statt „nach Maske“.
+  Ein Knochen wird nur übersprungen, wenn die Messung selbst zweimal gesehen hat, dass genau dieser Knochen genau dieses
+  eine Stück-Bit gesetzt hat (`explosion-abbildung …`), und das Bit beim nächstgelegenen NPC der letzten Explosion schon
+  gesetzt ist. Zeile je Wechsel: `explosion-gezielt: naechster knochen …`. `0` = Verhalten bis v0.12 (Uhr).
+- Aufprall-Messung (`messung_fahrzeug`): `aufprall-ergebnis` hat zusätzlich
+  `teile_nr=0x13,0x15 klasse=abschnitt|glied|… rumpfnah=ja|nein verwalter_knochen=N verwalter_maske=0x… verwalter_knochen_vorher=M dist=… aufprall_bit40=a->b aufprall_4F0=a->b`
+  (recherche-aufprall-anzeige.md Punkt 5). Verwalter = `[0x14AB56D88]`, per Signatur an der Lesestelle 0x14582EA17
+  gefunden (1 Treffer), nur gelesen; scheitert die Auflösung oder ein Lesezugriff, steht `verwalter=unbekannt` da.
+  Bilanz: `glied=… abschnitt=… rumpfnah=… verwalter_mehr=…`.
+
+### Geändert
+
+- Mit `explosion_gezielt=1` gilt `explosion_ganze_glieder` nicht mehr (es sind immer nur Oberschenkel/Oberarm).
+  Preis: nie nur Unterschenkel/Unterarm ab. Kevin hatte „nur Oberschenkel/Oberarm“ in v0.9.0 abgelehnt (damals per
+  Zufall); Rückweg `explosion_gezielt=0`.
+- Mit `log=0` und `explosion_gezielt=1` fragt der Mod jetzt einmal je Bild nach einer Explosion (3 Spielbefehle), sonst
+  könnte der Knochen nicht weiterschalten.
+- Die `fahrzeug-messung`-Startzeile endet auf `…, teile ok, verwalter ok`; die `gestartet`-Zeile nennt die neuen Schalter.
+
 ## [0.12.0] - 11.12.2026
 
 ### Hinzugefügt

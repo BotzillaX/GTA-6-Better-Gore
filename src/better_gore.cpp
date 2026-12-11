@@ -54,6 +54,17 @@
 //   lets that compare read the game's 1.0 instead of 0.2 (one disp32, like fahrzeug_wurf), =halb reads 0.5.
 //   The vehicle lab now also reads the ped's "missing parts" mask (D+0x180, written by 0x145CEEFC0 at the end of
 //   0x1433A8E00) and logs per prepared tear which pieces were really applied. See "whole limb on impact" below.
+//   v0.13 (Kevin 11.12.2026 15:30: a corpse needs more than 10 grenades until all limbs are off, wish: 2-3; and the
+//   v0.12 run 15:27 booked "whole limb" bits 17/19/21 while Kevin saw all limbs on 2 of 3 NPCs). No new byte patch in
+//   the game code - measurement plus proposal A of recherche-explosion.md:
+//   (1) explosion lab (ini messung_explosion): per blast and per ped/corpse within 12 m one line "explosion-teile ..."
+//       with the bone the patch held, the missing-parts mask before/after, limb counter 4 before/after.
+//   (2) aimed blast bone (ini explosion_gezielt) [eigene Loesung]: the bone at the existing patch 0x144BBDA14 no longer
+//       changes by a 100-ms clock (the random pick often aimed at a limb that was already gone: about 20 blasts per
+//       corpse by calculation, 11. Lesung). It stays fixed until a blast was seen and evaluated, then moves on round
+//       robin over thigh L/R, upper arm L/R. See "aimed blast bone" below for the blocks and what is NOT assumed.
+//   (3) impact lab extended (recherche-aufprall-anzeige.md point 5): piece numbers, class abschnitt/glied, the ped's
+//       entry in the gore keeper [0x14AB56D88] (bone count, part mask), distance player-ped.
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -83,8 +94,26 @@
 //         0x144E23950 (recherche-sperre.md "9. Lesung"), rebuilt with ReadProcessMemory like the limb lab
 //     missing-parts mask D+0x180 (v0.12)                           - game routines 0x144DB7B80 / 0x141328020 / 0x145CEEFC0
 //         (recherche-sperre.md "10. Lesung"), rebuilt with ReadProcessMemory
+//   Explosion lab + aimed blast bone v0.13 (ini messung_explosion / explosion_gezielt) [eigene Loesung], blocks:
+//     blast seen = rising edge of IS_EXPLOSION_IN_SPHERE(-1, ...)  - limb lab v0.6 (in game 10.12. 21:47: ~20 blasts logged)
+//     distance ped-blast = smallest test sphere around the ped      - same native, radii 1/2/3/5/8/12 m (a step, not exact)
+//     missing-parts mask D+0x180 (PartsMask)                        - v0.12, in game 11.12. 15:27 (teile=0x2A0000 ...)
+//     limb counter 4 = C+0x128 (LimbBlock)                          - v0.6, in game (every blast +400 on index 4)
+//     bone write at 0x144BBDA14 (InterlockedExchange)               - v0.7, in game (Kevin 10.12. 21:57 "daneben geht gut")
+//     one piece per blast and ped, "still on?" check per piece      - recherche-explosion.md (11. Lesung): 0x1426D8AAB,
+//         0x1433A8D00, 0x1433A9730 (0x1433A9A93-0x1433A9B3E)
+//     NOT assumed: which piece number a bone gives (runtime data, 11. Lesung "Vermutung"). The pick is round robin; a
+//     bone is skipped only after the lab itself saw twice that this bone added exactly this one piece bit.
+//   Impact lab v0.13 (read only):
+//     gore keeper V = [0x14AB56D88], entries [V+0x10], count u16 [V+0x18], 0x38 bytes each: +0 ped pointer, +0xC bone
+//         count (u32), +0x10 bone list, +0x28 part mask (u64)       - recherche-aufprall-anzeige.md (11. Lesung): read
+//         sites 0x14582EA17 / 0x144BC49B2, search 0x140456DE0, use 0x1433A9A9D-0x1433A9B1E (checked again 11.12.2026);
+//         key = the ped object whose +0x9C is the id (0x1433A9741), i.e. shvi entity_ptr
+//     impact comp +0x10 bit 0x40, +0x4F0                            - same Lesung (0x1433AA58A / 0x1433AA592)
 //   [Vermutung] marked in the code: the meaning of order+0x568 bit 4 (second way into the tear) is not known; that the
-//   bones Kevin saw are the 80 % "hit section" branch is not proven (v0.12 lab shows it, see "whole limb on impact").
+//   bones Kevin saw are the 80 % "hit section" branch is not proven (v0.12 lab shows it, see "whole limb on impact");
+//   the piece numbers used for "glied_vorher_dran" before the lab has learned them (thigh L/R = 9/12, upper arm L/R =
+//   3/6) are only printed, never used for a decision; pieces 0xF..0x16 may be "limb broken", not "limb off" (v0.12 run).
 //
 // Dropped after the lab builds v0.1-v0.3 (log-proven): EXPLODE_PED_HEAD only deals damage, no gore; the damage record
 // of a corpse never changes; GET_PED_BONE_COORDS(31086) is not the head in VI.
@@ -139,6 +168,8 @@ struct Settings {
     bool blastLimbs = true;     // explosion_glieder: blasts that miss the body hit an arm/leg instead of the body root
     bool wholeLimbs = false;    // explosion_ganze_glieder: only thigh / upper arm (whole limb) instead of calf / forearm too
     bool limbLab = false;       // messung_glieder: log the limb counters of peds nearby (lab v0.6, needs log=1)
+    bool blastAimed = true;     // explosion_gezielt: blast bone fixed until a blast was seen, then round robin (v0.13); 0 = 100-ms clock
+    bool blastLab = true;       // messung_explosion: one line per blast and ped nearby (v0.13, needs log=1)
 };
 Settings g_set;
 
@@ -200,6 +231,12 @@ void ReadIni(const std::string& path) {
              "explosion_glieder=1\n"
              "# explosion_ganze_glieder=1: nur Oberschenkel/Oberarm (ganzes Glied ab), 0 = auch Unterschenkel/Unterarm\n"
              "explosion_ganze_glieder=0\n"
+             "# explosion_gezielt=1: der Knochen wechselt nicht mehr alle 100 ms per Zufall, sondern bleibt stehen, bis eine\n"
+             "# Explosion gesehen wurde, und geht dann reihum weiter: Oberschenkel links/rechts, Oberarm links/rechts (v0.13).\n"
+             "# Nie nur Unterschenkel/Unterarm. 0 = wie bis v0.12 (Zufall per Uhr, explosion_ganze_glieder gilt wieder)\n"
+             "explosion_gezielt=1\n"
+             "# messung_explosion=1: je Explosion und je NPC/Leiche im Umkreis von 12 m eine Zeile ins shvi.log (braucht log=1)\n"
+             "messung_explosion=1\n"
              "# messung_glieder=1: Glied-Zaehler der NPCs im Umkreis ins shvi.log (Labor, braucht log=1)\n"
              "messung_glieder=0\n";
         return;
@@ -228,6 +265,8 @@ void ReadIni(const std::string& path) {
         else if (line.rfind("explosion_glieder=", 0) == 0) g_set.blastLimbs = line.substr(18, 1) != "0";
         else if (line.rfind("explosion_ganze_glieder=", 0) == 0) g_set.wholeLimbs = line.substr(24, 1) != "0";
         else if (line.rfind("messung_glieder=", 0) == 0) g_set.limbLab = line.substr(16, 1) != "0";
+        else if (line.rfind("explosion_gezielt=", 0) == 0) g_set.blastAimed = line.substr(18, 1) != "0";
+        else if (line.rfind("messung_explosion=", 0) == 0) g_set.blastLab = line.substr(18, 1) != "0";
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
     g_set.boomFactor = clampFactor(g_set.boomFactor);
@@ -400,10 +439,36 @@ constexpr std::uint32_t kLimbBones[] = {0xAF6F89C0u /*skel_l_calf*/, 0xD1BD2D01u
 constexpr std::uint32_t kWholeLimbBones[] = {0x3314F242u /*skel_l_thigh*/, 0x364E7F26u /*skel_r_thigh*/,
                                              0x3314F242u, 0x364E7F26u, 0x3363E579u /*skel_l_upperarm*/,
                                              0x0295D8F8u /*skel_r_upperarm*/};
+// v0.13: the bones by name. The first four are the limb bones next to the body - the round-robin order of
+// explosion_gezielt (legs first: a grenade lies on the ground - design choice). `piece` is the section number the 6. /
+// 11. Lesung expects for the bone [Vermutung: the bone -> piece mapping is runtime data]; it is only printed
+// ("abbildung=vermutet") until the explosion lab has seen the real one twice.
+struct LimbBone {
+    std::uint32_t hash;
+    const char* name;
+    int piece;
+};
+constexpr LimbBone kBoneInfo[] = {{0x3314F242u, "skel_l_thigh", 9},    {0x364E7F26u, "skel_r_thigh", 12},
+                                  {0x3363E579u, "skel_l_upperarm", 3}, {0x0295D8F8u, "skel_r_upperarm", 6},
+                                  {0xAF6F89C0u, "skel_l_calf", 10},    {0xD1BD2D01u, "skel_r_calf", 13},
+                                  {0x052EA8FAu, "skel_l_forearm", 4},  {0xB409B89Du, "skel_r_forearm", 7}};
+constexpr int kBoneCount = 8, kAimBones = 4;
+int BoneIndex(std::uint32_t hash) {  // -1 = not a limb bone (skel_root)
+    for (int i = 0; i < kBoneCount; ++i)
+        if (kBoneInfo[i].hash == hash) return i;
+    return -1;
+}
 std::uint32_t NowMs();
 volatile LONG* g_blastBone = nullptr;
 DWORD g_blastBoneProt = 0;
 std::uint32_t g_blastBoneMs = 0, g_rng = 0x9E3779B9u;
+bool g_aimOn = false;  // explosion_gezielt and the patch is in
+int g_aimIdx = 0;      // index into kBoneInfo of the bone the patch holds (aimed mode)
+void SetBlastBone(std::uint32_t bone) {  // same write as RotateBlastLimb (v0.7)
+    if (!g_blastBone) return;
+    InterlockedExchange(g_blastBone, static_cast<LONG>(bone));
+    FlushInstructionCache(GetCurrentProcess(), const_cast<LONG*>(g_blastBone), 4);
+}
 
 void ApplyBlastLimbs() {
     std::uint8_t* hit = nullptr;
@@ -417,13 +482,21 @@ void ApplyBlastLimbs() {
         return Log("explosion-glieder: FEHLER VirtualProtect %lu - nichts geaendert", GetLastError());
     g_blastBone = reinterpret_cast<volatile LONG*>(imm);
     g_rng ^= NowMs();
+    if (g_set.blastAimed) {  // v0.13: fixed bone from the start, moved on only by the blast tracker ("aimed blast bone")
+        g_aimOn = true;
+        g_aimIdx = 0;
+        SetBlastBone(kBoneInfo[0].hash);
+        return Log("explosion-glieder: an (gezielt), %ls+0x%llX skel_root -> oberschenkel/oberarm reihum, wechsel nach jeder "
+                   "explosion, jetzt %08X (%s)",
+                   g_mod.name, static_cast<unsigned long long>(imm - g_mod.base), kBoneInfo[0].hash, kBoneInfo[0].name);
+    }
     Log("explosion-glieder: an, %ls+0x%llX skel_root -> arme/beine im wechsel", g_mod.name,
         static_cast<unsigned long long>(imm - g_mod.base));
 }
 
-// every 100 ms another limb bone (xorshift32, Marsaglia 2003)
+// every 100 ms another limb bone (xorshift32, Marsaglia 2003); not in aimed mode (v0.13)
 void RotateBlastLimb(std::uint32_t now) {
-    if (!g_blastBone || now - g_blastBoneMs < 100) return;
+    if (!g_blastBone || g_aimOn || now - g_blastBoneMs < 100) return;
     g_blastBoneMs = now;
     g_rng ^= g_rng << 13, g_rng ^= g_rng >> 17, g_rng ^= g_rng << 5;
     const std::uint32_t bone = g_set.wholeLimbs ? kWholeLimbBones[g_rng % (sizeof(kWholeLimbBones) / sizeof(kWholeLimbBones[0]))]
@@ -897,9 +970,24 @@ constexpr const char* kSigPartsComp =
     "03 31 C0 C3 48 8B 4A 30";
 constexpr std::uint64_t kWholeLimbBits = 0xFFull << 15;  // pieces 0xF..0x16
 constexpr std::uint64_t kSectionBits = 0xFFFull << 3;    // pieces 3..14
-std::uintptr_t g_iStride = 0, g_iTable = 0, g_iPool = 0, g_gameTime = 0, g_stateTable = 0, g_partsTable = 0;
+constexpr std::uint64_t kAttachBits = 0x1248;            // sections 3/6/9/12 next to the body (the game's own mask, 0x140D0DA94)
+// v0.13: the gore keeper (recherche-aufprall-anzeige.md, 11. Lesung). 0x14582EA09:
+//   mov eax,[rcx+0xCCC]; mov rsi,rcx; test rax,rax; je; mov rdi,[rip+x] (= [0x14AB56D88]); mov rbx,[rsi+0xCD0]
+// Signature checked offline 11.12.2026: 1 hit in .text. The keeper holds per ped the bones that were entered when a piece
+// was applied (0x1433AA720) - what 0x1433A9730 asks for "is this piece still on?". Read only.
+constexpr const char* kSigGoreKeeper = "8B 81 CC 0C 00 00 48 89 CE 48 85 C0 74 ?? 48 8B 3D ?? ?? ?? ?? 48 8B 9E D0 0C 00 00";
+std::uintptr_t g_iStride = 0, g_iTable = 0, g_iPool = 0, g_gameTime = 0, g_stateTable = 0, g_partsTable = 0, g_keeperGlobal = 0;
 bool g_carLab = false, g_hasSpeed = false;
-int g_tears = 0, g_tearWhole = 0, g_tearSection = 0, g_tearNone = 0;
+bool g_blastTrack = false;  // v0.13: the blast tracker runs (explosion lab and/or aimed bone)
+int g_tears = 0, g_tearWhole = 0, g_tearSection = 0, g_tearNone = 0, g_tearAttach = 0, g_tearKeeper = 0;
+
+void ResolveParts() {  // tables both labs read; each signature must match exactly once, else the value stays "unknown"
+    std::uint8_t* hit = nullptr;
+    if (!g_partsTable && FindSig(kSigPartsComp, &hit) == 1)
+        g_partsTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 8, 4));  // lea rdx, [rip+x] -> table T
+    if (!g_keeperGlobal && FindSig(kSigGoreKeeper, &hit) == 1)
+        g_keeperGlobal = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 17, 4));  // mov rdi, [rip+x] -> u64 V
+}
 
 void ResolveCarLab() {
     std::uint8_t* hit = nullptr;
@@ -913,12 +1001,11 @@ void ResolveCarLab() {
     if (n == 1) g_gameTime = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 2, 4));
     n = FindSig(kSigPedState, &hit);
     if (n == 1) g_stateTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 17, 4));
-    n = FindSig(kSigPartsComp, &hit);
-    if (n == 1) g_partsTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 8, 4));  // lea rdx, [rip+x] -> table T
+    ResolveParts();
     g_hasSpeed = shvi::native_exists("GET_ENTITY_SPEED") && shvi::native_exists("GET_VEHICLE_PED_IS_USING");
-    Log("fahrzeug-messung: an, komponente %ls+0x%llX, spielzeit %s, zustand %s, tempo %s, teile %s", g_mod.name,
+    Log("fahrzeug-messung: an, komponente %ls+0x%llX, spielzeit %s, zustand %s, tempo %s, teile %s, verwalter %s", g_mod.name,
         static_cast<unsigned long long>(comp - g_mod.base), g_gameTime ? "ok" : "FEHLT", g_stateTable ? "ok" : "FEHLT",
-        g_hasSpeed ? "ok" : "FEHLT", g_partsTable ? "ok" : "FEHLT");
+        g_hasSpeed ? "ok" : "FEHLT", g_partsTable ? "ok" : "FEHLT", g_keeperGlobal ? "ok" : "FEHLT");
 }
 
 std::uint32_t PedId(const Ref& ped) {
@@ -959,6 +1046,74 @@ bool PartsMask(std::uint32_t id, std::uint64_t* out) {  // = [[0x144DB7B80(id)+0
 const char* PartsKind(std::uint64_t bits) {
     return (bits & kWholeLimbBits) ? "ganzes_glied" : (bits & kSectionBits) ? "stueck" : bits ? "anderes" : "keins";
 }
+// v0.13: the class the 11. Lesung uses - "glied" = pieces 0xF..0x16 (booked, but maybe only "limb broken"),
+// "abschnitt" = sections 3..14 (what bullets and blasts tear)
+const char* PartsClass(std::uint64_t bits) {
+    const bool limb = (bits & kWholeLimbBits) != 0, sec = (bits & kSectionBits) != 0;
+    return limb && sec ? "glied+abschnitt" : limb ? "glied" : sec ? "abschnitt" : bits ? "anderes" : "keins";
+}
+// "0x9,0x13" = the numbers of the set bits (= piece numbers), "-" = none
+const char* BitList(std::uint64_t bits) {
+    static char buf[2][200];
+    static int n = 0;
+    char* b = buf[n++ % 2];
+    int len = 0;
+    b[0] = 0;
+    for (int i = 0; i < 64 && len < 180; ++i)
+        if (bits >> i & 1) len += std::snprintf(b + len, 200 - static_cast<std::size_t>(len), "%s0x%X", len ? "," : "", i);
+    if (!len) std::snprintf(b, 200, "-");
+    return b;
+}
+template <class T>
+bool RdOk(std::uintptr_t a, T* out) {  // like Rd, but tells a failed read from a real 0
+    SIZE_T got = 0;
+    return a >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(a), out, sizeof(T), &got) && got == sizeof(T);
+}
+// The ped's entry in the gore keeper = what the game's 0x140456DE0([V+0x10], u16 [V+0x18], ped) finds (linear search,
+// 0x38 bytes per entry, key = ped pointer at +0). One ReadProcessMemory for the whole table; any failed read or an
+// implausible count -> known = false ("verwalter=unbekannt"), never a crash.
+struct KeeperInfo {
+    bool known = false, found = false;
+    std::uint32_t bones = 0;
+    std::uint64_t mask = 0;
+};
+KeeperInfo Keeper(const Ref& ped) {
+    KeeperInfo k;
+    const auto p = reinterpret_cast<std::uintptr_t>(shvi::entity_ptr(ped));
+    std::uintptr_t V = 0, entries = 0;
+    std::uint16_t count = 0;
+    if (!p || !g_keeperGlobal || !RdOk(g_keeperGlobal, &V) || !V || !RdOk(V + 0x10, &entries) || !RdOk(V + 0x18, &count)) return k;
+    if (count > 4096 || (count && !entries)) return k;
+    static std::vector<std::uint8_t> buf;
+    buf.resize(static_cast<std::size_t>(count) * 0x38);
+    SIZE_T got = 0;
+    if (count && (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(entries), buf.data(), buf.size(), &got) ||
+                  got != buf.size()))
+        return k;
+    k.known = true;
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint8_t* e = buf.data() + i * 0x38;
+        std::uintptr_t key = 0;
+        std::memcpy(&key, e, 8);
+        if (key != p) continue;
+        k.found = true;
+        std::memcpy(&k.bones, e + 0xC, 4);
+        std::memcpy(&k.mask, e + 0x28, 8);
+        break;
+    }
+    return k;
+}
+const char* KeeperText(const KeeperInfo& k) {
+    static char buf[2][96];
+    static int n = 0;
+    char* b = buf[n++ % 2];
+    if (!k.known) std::snprintf(b, 96, "verwalter=unbekannt");
+    else
+        std::snprintf(b, 96, "verwalter_knochen=%u verwalter_maske=0x%llX%s", k.bones, static_cast<unsigned long long>(k.mask),
+                      k.found ? "" : " (kein_eintrag)");
+    return b;
+}
+std::int32_t Counter4(const Ref& ped);  // limb counter 4 (C+0x128), -1 = unknown; defined at the limb lab
 
 // player speed: every 100 ms, the highest value of the last 2 s counts (the impact itself slows the car down)
 struct SpeedSample { std::uint32_t ms; float kmh; };
@@ -984,11 +1139,15 @@ struct Probe {
     bool known = false, comp = false;
     std::uint64_t parts = 0, tearParts = 0;  // v0.12: missing-parts mask now / before the last prepared tear
     bool partsKnown = false, tearOpen = false;
+    // v0.13: limb counter 4 (blast tracker), impact comp +0x10 bit 0x40 and +0x4F0, keeper bones - now / before the tear
+    std::int32_t c4 = -1;
+    std::uint32_t flag40 = 0, t4F0 = 0, tearFlag40 = 0, tearT4F0 = 0;
+    int tearKeeperBones = -1;
 };
 std::vector<Probe> g_probes;
 
-Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead) {
-    if (!g_carLab) return nullptr;
+Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead, float dist) {
+    if (!g_carLab && !g_blastTrack) return nullptr;
     Probe* pr = nullptr;
     for (Probe& x : g_probes)
         if (Same(x.ped, p)) pr = &x;
@@ -1016,14 +1175,26 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead) {
         if (added & kWholeLimbBits) ++g_tearWhole;
         else if (added & kSectionBits) ++g_tearSection;
         else ++g_tearNone;
-        Log("aufprall-ergebnis ped=%s teile_neu=0x%llX (%s) teile_jetzt=0x%llX ganzes_glied=%s fix_glied=%s", Id(p),
-            static_cast<unsigned long long>(added), kind, static_cast<unsigned long long>(seen),
-            (added & kWholeLimbBits) ? "ja" : "nein", g_carWhole.imm ? (g_set.carWhole == 2 ? "immer" : "halb") : "aus");
+        // v0.13 (11. Lesung): the mask bit only says "booked". Piece numbers, class, the ped's keeper entry (bones the
+        // game entered for it) and the impact comp fields 0x1433A9B50 writes at its end show what really happened.
+        const KeeperInfo keeper = Keeper(p);
+        if (added & kAttachBits) ++g_tearAttach;
+        if (keeper.known && static_cast<int>(keeper.bones) > (pr->tearKeeperBones > 0 ? pr->tearKeeperBones : 0)) ++g_tearKeeper;
+        Log("aufprall-ergebnis ped=%s teile_neu=0x%llX (%s) teile_jetzt=0x%llX ganzes_glied=%s fix_glied=%s teile_nr=%s klasse=%s "
+            "rumpfnah=%s %s verwalter_knochen_vorher=%d dist=%.1f aufprall_bit40=%u->%u aufprall_4F0=%u->%u",
+            Id(p), static_cast<unsigned long long>(added), kind, static_cast<unsigned long long>(seen),
+            (added & kWholeLimbBits) ? "ja" : "nein", g_carWhole.imm ? (g_set.carWhole == 2 ? "immer" : "halb") : "aus",
+            BitList(added), PartsClass(added), (added & kAttachBits) ? "ja" : "nein", KeeperText(keeper), pr->tearKeeperBones, dist,
+            pr->tearFlag40, C ? (Rd<std::uint8_t>(C + 0x10) & 0x40u) >> 6 : 0u, pr->tearT4F0, C ? Rd<std::uint32_t>(C + 0x4F0) : 0u);
     }
     if (newTear) {
         pr->tearMs = now;
         pr->tearOpen = pr->partsKnown;  // only measurable if we knew the mask before
         pr->tearParts = pr->parts;
+        pr->tearFlag40 = pr->flag40;  // values of the tick before the tear (<= 250 ms old)
+        pr->tearT4F0 = pr->t4F0;
+        const KeeperInfo keeper = Keeper(p);  // may already hold the new bones if the order worker ran in this tick
+        pr->tearKeeperBones = keeper.known ? static_cast<int>(keeper.bones) : -1;
         ++g_tears;
         Log("aufprall-abriss vorbereitet ped=%s vor_ms=%u tempo=%.0f km/h zustand_vorher=%d jetzt=%d tot=%d teile_vorher=0x%llX fix=%s",
             Id(p), g_gameTime ? Rd<std::uint32_t>(g_gameTime) - stamp : 0u, SpeedKmh(now), pr->aliveState, state, dead ? 1 : 0,
@@ -1031,6 +1202,9 @@ Probe* ProbePed(const Ref& p, std::uint32_t now, bool dead) {
     }
     pr->parts = parts;
     pr->partsKnown = partsOk;
+    pr->flag40 = C ? (Rd<std::uint8_t>(C + 0x10) & 0x40u) >> 6 : 0u;
+    pr->t4F0 = C ? Rd<std::uint32_t>(C + 0x4F0) : 0u;
+    if (g_blastTrack) pr->c4 = Counter4(p);
     if (!dead) pr->aliveState = state;
     pr->state = state;
     pr->stamp = stamp;
@@ -1043,6 +1217,9 @@ void PruneProbes(std::uint32_t now) {
         if (now - g_probes[i].seenMs > 5000) g_probes.erase(g_probes.begin() + static_cast<std::ptrdiff_t>(i));
         else ++i;
 }
+
+int g_blasts = 0, g_blastLines = 0, g_blastSection = 0, g_blastWhole = 0, g_blastGone = 0, g_blastOn = 0, g_blastNoEvent = 0,
+    g_blastUnknown = 0;  // v0.13 explosion lab, filled by the blast tracker below
 
 constexpr std::uint32_t kTickMs = 250;  // deaths: a quarter second is precise enough for "seconds since death"
 constexpr float kRadius = 80.0f;
@@ -1062,9 +1239,11 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
     std::vector<Ref> alive;
     for (int i = 0; i < n; ++i) {
         const Ref p = g_buf[static_cast<std::size_t>(i)];
-        if (!Valid(p) || Same(p, me) || Dist2(p, me) > kRadius * kRadius) continue;
+        if (!Valid(p) || Same(p, me)) continue;
+        const float d2 = Dist2(p, me);
+        if (d2 > kRadius * kRadius) continue;
         const bool dead = N::IS_ENTITY_DEAD(p);
-        const Probe* pr = ProbePed(p, now, dead);  // vehicle lab (null when off)
+        const Probe* pr = ProbePed(p, now, dead, std::sqrt(d2));  // vehicle lab / blast tracker (null when both off)
         if (!dead) {
             alive.push_back(p);
             continue;
@@ -1080,7 +1259,7 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
         g_corpses.push_back({p, now, now, 0});
         ++g_deaths;
         const std::uint32_t cause = N::GET_PED_CAUSE_OF_DEATH(p);
-        if (!pr) {
+        if (!pr || !g_carLab) {
             Log("tod ped=%s ursache=%08X gruppe=%08X", Id(p), cause, cause ? N::GET_WEAPONTYPE_GROUP(cause) : 0u);
             continue;
         }
@@ -1092,14 +1271,20 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
             g_carImpact ? "an" : "aus");
     }
     g_alive.swap(alive);
-    if (g_carLab) PruneProbes(now);
+    if (g_carLab || g_blastTrack) PruneProbes(now);
     for (std::size_t i = 0; i < g_corpses.size();)
         if (now - g_corpses[i].seenMs > 5000) g_corpses.erase(g_corpses.begin() + static_cast<std::ptrdiff_t>(i));
         else ++i;
     if (now - g_statMs >= 60000) {
         g_statMs = now;
-        Log("bilanz: tode=%d schuesse=%d auf_leichen=%d davon_nach_10s=%d aufprall_abriss=%d (ganzes_glied=%d stueck=%d keins=%d)",
-            g_deaths, g_shots, g_corpseShots, g_lateShots, g_tears, g_tearWhole, g_tearSection, g_tearNone);
+        // v0.13: glied/abschnitt = the same counts under the names of the 11. Lesung; rumpfnah = sections 3/6/9/12;
+        // verwalter_mehr = results where the ped's keeper entry had more bones than before the tear
+        Log("bilanz: tode=%d schuesse=%d auf_leichen=%d davon_nach_10s=%d aufprall_abriss=%d (ganzes_glied=%d stueck=%d keins=%d; "
+            "glied=%d abschnitt=%d rumpfnah=%d verwalter_mehr=%d) explosionen=%d (zeilen=%d stueck=%d ganzes_glied=%d "
+            "keins_glied_fehlte=%d keins_glied_dran=%d keins_kein_ereignis=%d unbekannt=%d)",
+            g_deaths, g_shots, g_corpseShots, g_lateShots, g_tears, g_tearWhole, g_tearSection, g_tearNone, g_tearWhole,
+            g_tearSection, g_tearAttach, g_tearKeeper, g_blasts, g_blastLines, g_blastSection, g_blastWhole, g_blastGone, g_blastOn,
+            g_blastNoEvent, g_blastUnknown);
     }
 }
 
@@ -1262,6 +1447,227 @@ void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
         else ++i;
 }
 
+// ---------------------------------------------------------------- blast tracker: explosion lab + aimed blast bone (v0.13)
+// ini messung_explosion (lab, needs log=1) and explosion_gezielt (proposal A of recherche-explosion.md). [eigene Loesung]
+// - no VI mod does this; built only from blocks that already ran in the game (list with sources: file header).
+//
+// What the 11. Lesung read: one blast gives each ped ONE damage event, the gore decision sets ONE piece bit from it
+// (0x1426D8AAB -> 0x1433A8D00), and a piece whose bones are all in the ped's keeper list already is refused
+// (0x1433A9730, 0x1433A9A93-0x1433A9B3E). With the 100-ms random bone most blasts aimed at a limb that was gone.
+//
+// The tracker:
+//   blast seen     rising edge of IS_EXPLOSION_IN_SPHERE(-1, player, 40 m), asked once per frame
+//   window opens   once: every ped within 12 m of the blast (test sphere around the ped, steps 1/2/3/5/8/12 m = "dist")
+//                  is noted with its missing-parts mask and limb counter 4 from BEFORE the blast (the values the 250-ms
+//                  probe saw in an earlier frame; without a probe the current ones) and the bone the patch holds
+//   window closes  1 s later - or 250 ms after the first noted ped showed an event (counter 4 rose or mask changed;
+//                  asked every 100 ms, only the noted peds, only while the window is open) - or at the next blast.
+//                  Then one line "explosion-teile" per noted ped, and the aimed bone moves on.
+// Aimed bone: fixed from one close to the next, so the bone in the line is the bone the game used. It moves on round robin
+// over thigh L/R, upper arm L/R after every blast that was evaluated. A blast that arrives while a window is still open
+// closes it WITHOUT moving the bone (otherwise the new line could name the wrong bone).
+// Which piece number a bone gives is runtime data (11. Lesung, "Vermutung") - so the pick does NOT assume it. It skips a
+// bone only when the lab itself has seen twice that this bone added exactly this one section bit ("explosion-abbildung"
+// lines) and that bit is already set in the mask of the ped nearest to the last blast. Until then: plain round robin.
+// "glied_vorher_dran" in the line uses the learned piece if there is one, else the expected one ("abbildung=vermutet").
+// Cost: 2 natives per frame; everything else only at a blast (once) and for <= 1 s after it (<= 24 peds, 10 times a second).
+std::int32_t Counter4(const Ref& ped) {
+    std::uint32_t id = 0;
+    const std::uintptr_t C = LimbBlock(ped, &id);
+    std::int32_t v = 0;
+    return (C && RdOk(C + 0x128, &v)) ? v : -1;
+}
+
+constexpr float kBlastSphere = 40.0f;                 // blasts are seen within this distance of the player
+constexpr float kBlastSteps[] = {1.0f, 2.0f, 3.0f, 5.0f, 8.0f};
+constexpr float kBlastReach = 12.0f;                  // peds further from the blast than this are not noted
+constexpr std::uint32_t kBlastWaitMs = 1000, kBlastSettleMs = 250;
+constexpr std::size_t kBlastMaxPeds = 24;
+struct BlastPed {
+    Ref ped{};
+    bool dead = false, beforeKnown = false;
+    float dist = 0, playerDist = 0;
+    std::uint64_t before = 0;
+    std::int32_t c4 = -1;
+};
+struct BlastWindow {
+    bool open = false, event = false;
+    std::uint32_t deadline = 0, pollMs = 0, bone = 0;
+    Ref target{};  // the noted ped nearest to the blast (dead before alive); stays after the close for the next pick
+    std::vector<BlastPed> peds;
+};
+BlastWindow g_bw;
+int g_learned[kBoneCount] = {-1, -1, -1, -1, -1, -1, -1, -1}, g_learnSeen[kBoneCount] = {};
+bool g_blastLab = false, g_blastSeen = false;
+
+void ResolveBlastTracker() {
+    ResolveParts();
+    std::uint8_t* hit = nullptr;
+    if (!g_cPool && FindSig(kSigComponent, &hit) == 1) {  // limb counters, same routine as the limb lab (v0.6)
+        g_cStride = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x17, 4));
+        g_cTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x1E, 4));
+        g_cPool = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 0x34, 4));
+    }
+    g_blastTrack = true;
+    Log("explosion-messung: %s, knochen-wahl %s, teile %s, zaehler %s, verwalter %s, umkreis spieler %.0f m, ped %.0f m",
+        g_blastLab ? "an" : "aus (ini)",
+        g_aimOn ? "gezielt (reihum)" : g_blastBone ? "uhr (100 ms - knochen in der zeile nur ungefaehr)" : "aus (skel_root)",
+        g_partsTable ? "ok" : "FEHLT", g_cPool ? "ok" : "FEHLT", g_keeperGlobal ? "ok" : "FEHLT", kBlastSphere, kBlastReach);
+}
+
+void AimNext() {
+    if (!g_aimOn) return;
+    std::uint64_t mask = 0;
+    const bool known = Valid(g_bw.target) && PartsMask(PedId(g_bw.target), &mask);
+    int pick = -1, skipped = 0;
+    for (int k = 1; k <= kAimBones && pick < 0; ++k) {  // k = 4 is the bone we just had: the last limb left may need a retry
+        const int i = (g_aimIdx + k) % kAimBones;
+        if (known && g_learnSeen[i] >= 2 && ((mask >> g_learned[i]) & 1)) ++skipped;  // measured: this limb is gone
+        else pick = i;
+    }
+    if (pick < 0) pick = (g_aimIdx + 1) % kAimBones;  // every limb gone as far as known: plain round robin
+    g_aimIdx = pick;
+    SetBlastBone(kBoneInfo[pick].hash);
+    if (!g_blastLab) return;
+    char parts[32] = "unbekannt";
+    if (known) std::snprintf(parts, sizeof(parts), "0x%llX", static_cast<unsigned long long>(mask));
+    Log("explosion-gezielt: naechster knochen %08X (%s) ziel=%s teile=%s uebersprungen=%d", kBoneInfo[pick].hash,
+        kBoneInfo[pick].name, Valid(g_bw.target) ? Id(g_bw.target) : "-", parts, skipped);
+}
+
+void LearnPiece(int bone, int piece) {
+    const bool clash = g_learned[bone] >= 0 && g_learned[bone] != piece;
+    if (g_learned[bone] == piece) ++g_learnSeen[bone];
+    else g_learned[bone] = piece, g_learnSeen[bone] = 1;
+    if (g_blastLab)
+        Log("explosion-abbildung knochen=%08X (%s) -> stueck 0x%X, %d mal gesehen (%s)%s", kBoneInfo[bone].hash, kBoneInfo[bone].name,
+            piece, g_learnSeen[bone], g_learnSeen[bone] >= 2 ? "gilt" : "gilt ab 2", clash ? " WIDERSPRUCH zu vorher - neu gezaehlt" : "");
+}
+
+void BlastClose(bool advance) {
+    g_bw.open = false;
+    const int b = BoneIndex(g_bw.bone);
+    for (const BlastPed& e : g_bw.peds) {
+        std::uint64_t after = 0;
+        const bool known = PartsMask(PedId(e.ped), &after) && e.beforeKnown;
+        const std::uint64_t added = known ? after & ~e.before : 0;
+        const std::int32_t c4 = Counter4(e.ped);
+        const bool counted = e.c4 >= 0 && c4 >= 0, event = counted && c4 > e.c4;
+        // was the limb of the aimed bone still on before the blast? piece = learned if seen twice, else the expected one
+        const char* on = "unbekannt";
+        const char* map = "-";
+        if (b >= 0 && e.beforeKnown) {
+            const bool learned = g_learnSeen[b] >= 2;
+            const int piece = learned ? g_learned[b] : kBoneInfo[b].piece;
+            const int attach = 3 + ((piece - 3) / 3) * 3;  // first section of the same limb (3/6/9/12)
+            on = (e.before & ((1ull << piece) | (1ull << attach))) ? "nein" : "ja";
+            map = learned ? "gelernt" : "vermutet";
+        }
+        char what[160] = "keins";
+        if (!known) std::snprintf(what, sizeof(what), "unbekannt");
+        else if (added) {
+            const std::uint64_t sec = added & kSectionBits, limb = added & kWholeLimbBits, rest = added & ~(kSectionBits | kWholeLimbBits);
+            int len = 0;
+            if (sec) len += std::snprintf(what + len, sizeof(what) - static_cast<std::size_t>(len), "stueck %s", BitList(sec));
+            if (limb && len < 120)
+                len += std::snprintf(what + len, sizeof(what) - static_cast<std::size_t>(len), "%sganzes_glied %s", len ? " + " : "", BitList(limb));
+            if (rest && len < 120)
+                std::snprintf(what + len, sizeof(what) - static_cast<std::size_t>(len), "%sanderes %s", len ? " + " : "", BitList(rest));
+        }
+        ++g_blastLines;
+        if (!known) ++g_blastUnknown;
+        else if ((added & kWholeLimbBits) && !(added & kSectionBits)) ++g_blastWhole;
+        else if (added) ++g_blastSection;  // sections; a head piece ("anderes") counts here too
+        else if (!counted) ++g_blastUnknown;
+        else if (!event) ++g_blastNoEvent;
+        else if (on[0] == 'n') ++g_blastGone;
+        else ++g_blastOn;
+        if (g_blastLab)
+            Log("explosion-teile ped=%s tot=%d dist=%.0f knochen=%08X (%s) teile_vorher=0x%llX teile_nachher=0x%llX neu=0x%llX (%s) "
+                "zaehler4 %d -> %d glied_vorher_dran=%s abbildung=%s %s spieler_dist=%.1f",
+                Id(e.ped), e.dead ? 1 : 0, e.dist, g_bw.bone, b >= 0 ? kBoneInfo[b].name : "skel_root",
+                static_cast<unsigned long long>(e.before), static_cast<unsigned long long>(after),
+                static_cast<unsigned long long>(added), what, e.c4, c4, on, map, KeeperText(Keeper(e.ped)), e.playerDist);
+        // learn bone -> piece: aimed mode only (bone fixed), the blast really reached the ped, exactly one new section bit
+        if (g_aimOn && b >= 0 && b < kAimBones && event && known && added && !(added & ~kSectionBits) && !(added & (added - 1)))
+            for (int i = 3; i <= 14; ++i)
+                if ((added >> i) & 1) LearnPiece(b, i);
+    }
+    g_bw.peds.clear();
+    if (advance) AimNext();
+}
+
+using V3 = decltype(N::GET_ENTITY_COORDS(Ref{}, false));
+void BlastOpen(const Ref& me, const V3& mp, std::uint32_t now) {
+    ++g_blasts;
+    g_bw.open = true;
+    g_bw.event = false;
+    g_bw.deadline = now + kBlastWaitMs;
+    g_bw.pollMs = now;
+    g_bw.bone = g_blastBone ? static_cast<std::uint32_t>(*g_blastBone) : kSkelRoot;
+    g_bw.target = Ref{};
+    g_bw.peds.clear();
+    int n = shvi::world_get_all(SHVI_ENTITY_PED, g_buf.data(), static_cast<int>(g_buf.size()));
+    if (n < 0) n = 0;
+    const float reach = kBlastSphere + kBlastReach;
+    const BlastPed* best = nullptr;
+    for (int i = 0; i < n && g_bw.peds.size() < kBlastMaxPeds; ++i) {
+        const Ref p = g_buf[static_cast<std::size_t>(i)];
+        if (!Valid(p) || Same(p, me)) continue;
+        const auto q = N::GET_ENTITY_COORDS(p, false);
+        const float dx = q.x - mp.x, dy = q.y - mp.y, dz = q.z - mp.z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > reach * reach || !N::IS_EXPLOSION_IN_SPHERE(-1, q, kBlastReach)) continue;
+        BlastPed e;
+        e.ped = p;
+        e.dist = kBlastReach;
+        for (float r : kBlastSteps)
+            if (N::IS_EXPLOSION_IN_SPHERE(-1, q, r)) {
+                e.dist = r;
+                break;
+            }
+        e.playerDist = std::sqrt(d2);
+        e.dead = N::IS_ENTITY_DEAD(p);
+        const Probe* pr = nullptr;  // values of an earlier frame, if the 250-ms probe has them
+        for (const Probe& x : g_probes)
+            if (Same(x.ped, p) && now - x.seenMs <= 600) pr = &x;
+        if (pr && pr->partsKnown) e.before = pr->parts, e.beforeKnown = true;
+        else e.beforeKnown = PartsMask(PedId(p), &e.before);
+        e.c4 = (pr && pr->c4 >= 0) ? pr->c4 : Counter4(p);
+        g_bw.peds.push_back(e);
+    }
+    for (const BlastPed& e : g_bw.peds)
+        if (!best || e.dist < best->dist || (e.dist == best->dist && e.dead && !best->dead)) best = &e;
+    if (best) g_bw.target = best->ped;
+    const int b = BoneIndex(g_bw.bone);
+    if (g_blastLab)
+        Log("explosion nr=%d knochen=%08X (%s) peds=%d ziel=%s", g_blasts, g_bw.bone, b >= 0 ? kBoneInfo[b].name : "skel_root",
+            static_cast<int>(g_bw.peds.size()), best ? Id(best->ped) : "-");
+}
+
+void BlastTick(const Ref& me, std::uint32_t now) {
+    const auto mp = N::GET_ENTITY_COORDS(me, false);
+    const bool blast = N::IS_EXPLOSION_IN_SPHERE(-1, mp, kBlastSphere);
+    const bool rising = blast && !g_blastSeen;
+    g_blastSeen = blast;
+    if (rising) {
+        if (g_bw.open) BlastClose(false);  // overlapping blasts: evaluate, but keep the bone (see above)
+        return BlastOpen(me, mp, now);
+    }
+    if (!g_bw.open) return;
+    if (static_cast<std::int32_t>(now - g_bw.deadline) >= 0) return BlastClose(true);
+    if (g_bw.event || now - g_bw.pollMs < 100) return;
+    g_bw.pollMs = now;
+    for (const BlastPed& e : g_bw.peds) {
+        std::uint64_t m = 0;
+        const std::int32_t c = Counter4(e.ped);
+        if ((e.c4 >= 0 && c > e.c4) || (e.beforeKnown && PartsMask(PedId(e.ped), &m) && m != e.before)) {
+            g_bw.event = true;
+            break;
+        }
+    }
+    if (g_bw.event && static_cast<std::int32_t>(g_bw.deadline - (now + kBlastSettleMs)) > 0) g_bw.deadline = now + kBlastSettleMs;
+}
+
 const char* const kNeeds[] = {"PLAYER_PED_ID", "GET_ENTITY_COORDS", "IS_ENTITY_DEAD", "IS_PED_SHOOTING", "GET_PLAYER_INDEX",
                               "IS_PLAYER_FREE_AIMING_AT_ENTITY", "GET_CURRENT_PED_WEAPON", "GET_WEAPONTYPE_GROUP",
                               "GET_PED_CAUSE_OF_DEATH", "IS_PED_RAGDOLL", "IS_EXPLOSION_IN_SPHERE", "GET_ENTITY_HEALTH"};
@@ -1282,6 +1688,7 @@ void MeasureLoop() {
         const std::uint32_t now = NowMs();
         if (Valid(me)) {
             if (g_carLab && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now);
+            if (g_blastTrack) BlastTick(me, now);  // before TrackDeaths: its probes then hold values of an earlier frame
             if (now - lastTick >= kTickMs) lastTick = now, TrackDeaths(me, now);
             if (N::IS_PED_SHOOTING(me)) OnShot(me, now);  // only true in the frame of the shot
             if (g_limbLab) {
@@ -1306,10 +1713,11 @@ void ScriptMain(void*) {
     }
     Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f, explosion_reichweite=%.1f, "
         "explosion_chance=%.1f, fahrzeug_x3=%d, fahrzeug_wurf=%s, fahrzeug_immer=%d, fahrzeug_aufprall=%d, fahrzeug_ganzes_glied=%s, "
-        "messung_fahrzeug=%d)",
+        "messung_fahrzeug=%d, explosion_glieder=%d, explosion_gezielt=%d, messung_explosion=%d)",
         g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor, g_set.bulletFactor, g_set.boomRange, g_set.boomChance,
         g_set.carX3 ? 1 : 0, g_set.carFull ? "voll" : "3", g_set.carAlways ? 1 : 0, g_set.carImpact ? 1 : 0,
-        g_set.carWhole == 2 ? "immer" : g_set.carWhole == 1 ? "halb" : "0", g_set.carLab ? 1 : 0);
+        g_set.carWhole == 2 ? "immer" : g_set.carWhole == 1 ? "halb" : "0", g_set.carLab ? 1 : 0, g_set.blastLimbs ? 1 : 0,
+        g_set.blastAimed ? 1 : 0, g_set.blastLab ? 1 : 0);
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
     if (!FindGameModule(build, &g_mod)) {
         Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
@@ -1329,17 +1737,29 @@ void ScriptMain(void*) {
     else Log("fahrzeug-ganzes-glied: aus (ini) - 20 %% ganzes glied, sonst das getroffene stueck, wie im original");
     if (g_set.blastLimbs) ApplyBlastLimbs();
     if (!g_set.log) {
+        // v0.13: the aimed bone needs to see blasts, also without the measurement: then 3 natives per frame, no log lines
+        if (g_aimOn) ResolveBlastTracker();
+        bool natives = false;
         for (;;) {
             const std::uint32_t now = NowMs();
             if (tables) KeepGoreFactors(now);
             RotateBlastLimb(now);
-            shvi::wait(g_blastBone ? 100 : 1000);
+            if (g_aimOn && !natives)
+                natives = shvi::native_exists("PLAYER_PED_ID") && shvi::native_exists("GET_ENTITY_COORDS") &&
+                          shvi::native_exists("IS_EXPLOSION_IN_SPHERE") && shvi::native_exists("IS_ENTITY_DEAD");
+            if (natives) {
+                const Ref me = N::PLAYER_PED_ID();
+                if (Valid(me)) BlastTick(me, now);
+            }
+            shvi::wait(natives ? 0 : g_blastBone ? 100 : 1000);
         }
     }
     g_limbLab = g_set.limbLab;
     if (g_limbLab) ResolveComponent();
     g_carLab = g_set.carLab;
     if (g_carLab) ResolveCarLab();
+    g_blastLab = g_set.blastLab;
+    if (g_blastLab || g_aimOn) ResolveBlastTracker();
     MeasureLoop();
 }
 
