@@ -216,3 +216,135 @@ Welche davon die richtige ist, sagt die Messung v0.15 (siehe STAND.md, Auswertun
 - Wer die Kontakt-Sätze `[Komp+0xA58]` schreibt, was `[Satz+0x90]` ist, wann `[Satz+0x94] == 1`.
 - Bedeutung von `v` (0x144E409C0), `n` (`[Rad-Komp+0x94]`), dt (0x14ABBEF4C); Tag-Namen der Grenzen.
 - Wann der zweite Zweig von 0x142D78DD0 (0x142D79A67) läuft; Aufrufer 0x14010737C, 0x14069A84A, 0x142D78041.
+
+---
+
+# 14. Lesung: Gegenlesen Kandidat (c) – Fahrzeug-Wurf 0x1426D8506 auf Modus 0 (11.12.2026, nach der Messung v0.15)
+
+Quelle wie oben (`game_scarlett_master.exe`, Build 1794606036, capstone + pefile, Wegwerf-Skripte gelöscht). Log:
+`D:\VIctory-scripthook\shvi\shvi.log`, Lauf v0.15.0 17:36–17:41 (noch vorhanden, per Skript gezählt). Kein Spielstart.
+
+**Ergebnis: Kandidat (c) wird NICHT gebaut.** Modus 0 kann an dieser Stelle nach dem Gelesenen nicht sichtbar
+abtrennen: hinter dem Aufruf läuft im Normalfall die Waffenklassen-Kürzung, und die streicht genau die Stücke, die
+Modus 0 für die heute brechenden Körperteile liefert. Aus dem Bruch würde „nichts“.
+
+## Soll / Ist / Prämisse
+- Soll: schnelles Rammen trennt sichtbar ein Glied ab, Brüche dürfen bleiben („beides“).
+- Ist (v0.15): 7 Zeilen `teile-neu … klasse=glied spur=keine` (Stücke 0xF ×2, 0x10, 0x11 ×2, 0x13 ×2) an Leichen
+  (`zustand=5/6 tot=1`), kein Quetsch-Eintrag, kein Stempel → nach der Auswertungsregel Fahrzeug-Wurf.
+- Angegriffene Prämisse: „Byte `01`→`00` macht aus dem Bruch den Abriss des getroffenen Stücks, die Maske kommt
+  ungekürzt an (Weg 0x1426D86E0 → 0x1426D8BE2)“. **Das stimmt nur für `[rsp+0x50] == 0`, und das ist nicht der
+  Normalfall.**
+
+## 1. Der Aufruf (belegt)
+```
+1426D8260  call 0x1426dffe0                     p = Fahrzeug-Chance (xmm7)
+1426D8269  cmp dil, 1 ; jne 0x1426d9560         dil = toedlich/schwer verletzt (wie 6. Lesung)
+1426D8273..1426D82A7  Wurf ; vucomiss xmm7, xmm0 ; jbe 0x1426d86e0     verloren -> weiter ohne Stueck
+1426D82AD..1426D834C  Teil [r15+0x48] (H+0x48) aufloesen, Tag 0x169C62D9 ?
+1426D8351  je 0x1426d84f4                       ohne Tag -> der Aufruf unten
+1426D8357..1426D86DB  mit Tag: naehere Wade (skel_r_calf / skel_l_calf), call 0x141b77b50(R, 0x13 oder 0x15)  <- fest, ohne Modus
+1426D84F4  mov rdx, [r15+0x48]                  Teil = H+0x48 (das getroffene Teil)
+1426D84F8  lea rcx, [rsp+0xe0]                  R (Maske R+0x60 = [rsp+0x140])
+1426D8500  xor r8d, r8d                         Verschiebung 0
+1426D8503  mov r9b, 1                           41 B1 01 -> Modus 1 (Byte 0x1426D8505 = 01)
+1426D8506  call 0x1433a8d00
+1426D850B  jmp 0x1426d86e0
+```
+- Signatur `48 8D 8C 24 E0 00 00 00 45 31 C0 41 B1 01 E8`: genau 1 Treffer in allen ausführbaren Abschnitten
+  (0x1426D84F8), Byte +13 = 0x1426D8505 = `01`. Erneut geprüft.
+- Läuft im Original nur für NPCs am Boden: 0x1426DFFF6 `test byte [info+0x230], 0x0E ; jne … ; jmp <p = 0>`
+  (Bit 2 = Zustand 5/6, Bit 4 = Zustand 4, Bit 8 = Zustand 3; Momentaufnahme beim Bau des Info). Mit p = 0 ist
+  `p <= Wurf` immer wahr → kein Aufruf. Passt zur Messung: alle 7 Zeilen `zustand=5` oder `6`, `tot=1`.
+- Nebenzweig: ein Teil mit Tag 0x169C62D9 bekommt Stück 0x13 / 0x15 **direkt** (0x1426D86DB). Das Byte ändert daran
+  nichts. Die zwei gemessenen 0x13 können von dort stammen. [Vermutung, nicht trennbar]
+
+## 2. Was Modus 0 für dieses Teil liefert (belegt, 0x141A99A80 ganz gelesen)
+| Tag am Teil | Modus 0 | Modus 1 |
+|---|---|---|
+| 0x4CFCCF7C / 0x72756AF6 / 0x8F1C3F76 | 3 / 4 / 5 (linker Arm: Hand, Unterarm, Oberarm) | – / **0x10** / – |
+| 0x4D03E6F8 / 0x23396E61 / 0x0A143295 | 6 / 7 / 8 (rechter Arm) | – / **0x12** / – |
+| 0x85FF402F / 0xD203C972 / 0x6E61B8F5 | 9 / 0xA / 0xB (linkes Bein) | – / **0x14** / – |
+| 0x9D3BFA5C / 0x2371BF1D / 0x14673419 | 0xC / 0xD / 0xE (rechtes Bein) | – / **0x16** / – |
+| 0x5EF1D1A8, 0x989C16D2, 0xB5739701, 0x158F9456 | **nicht abgefragt** | **0xF, 0x11, 0x13, 0x15** |
+| 0x9F385242 (Kopf) | 1 | 0x40 = nichts |
+| sonst | 0x40 = nichts | 0x40 = nichts |
+
+- Die Bruch-Stücke 0x10/0x12/0x14/0x16 hängen am selben Tag wie die Mittel-Stücke 4/7/0xA/0xD (Unterarm /
+  Unterschenkel). Passt zum Rad-Lauf: Bruch 0x14 → Abriss 0xA, Bruch 0x16 → Abriss 0xD, Bruch 0x10/0x12 → Abriss 0x7.
+- Die Bruch-Stücke 0xF/0x11/0x13/0x15 haben **eigene** Tags, die Modus 0 gar nicht kennt. Ob dasselbe Teil zusätzlich
+  ein Modus-0-Tag trägt (dann 5/8/0xB/0xE), sind Laufzeitdaten. Sonst liefert Modus 0 dort 0x40 = nichts.
+  5 der 7 gemessenen Brüche (0xF ×2, 0x11 ×2, 0x13 ×2 abzüglich Nebenzweig) fallen in diese Gruppe.
+- Verschiebung 0 → 0x145874BB0 springt direkt nach 0x141B77B50 (ein Bit).
+
+## 3. Wird die Maske danach gekürzt? Ja, im Normalfall (belegt)
+```
+1426D86E0  cmp byte [rsp+0x50], 0 ; je 0x1426d873f     == 0 -> xor esi, esi ; jmp 0x1426d8be2   (ohne Kuerzung)
+1426D86E7  …                                           != 0 -> Zaehler-Weg (0x1426D86F9 … 0x1426D8761)
+           … 1426D89B1 / 1426D89CC -> 0x1426d8b89       zweiter Wurf verloren -> direkt zur Kuerzung
+           … 1426D8AAB call 0x1433a8d00(R, Teil, 0, 0) ; Glied-Block 0x1426D8B14 (unsere Hoehle)
+1426D8B90  call 0x1426e0370(Waffe, Ped) ; wahr  -> and Maske, 0xFFFF8007   kein Stueck 3..14
+1426D8BAE  call 0x1426e03d0 (= !0x141700F30) ; wahr -> and Maske, 0xFFFF924F   nur 3/6/9/12 (Hand/Fuss)
+1426D8BC1  call 0x1426e03e0 ; falsch -> and Maske, 0xFFFFB6DF (v0.14: FFFFFFFF) ; wahr -> keine Kuerzung
+1426D8BE2  … 1426D8CD4 call 0x1433a8e00(Ped, R)
+```
+- `[rsp+0x50]` (0x1426D7FB5..0x1426D7FD2) = `!0x144E52850(Id) && !0x144E725B0(Id)`: beide fragen nur, ob der Ped
+  eine bestimmte Komponente hat (Zeile +0x33 bzw. +0xE). Hängt vom Ped ab, nicht von der Waffe.
+- Der Zähler-Schreiber 0x1426D8761 und der Glied-Block 0x1426D8B14 sind **nur** über `[rsp+0x50] != 0` erreichbar
+  (alle direkten Sprünge der Funktion in den Bereich 0x1426D86E7..0x1426D8B90 geprüft: von außen kommen nur die
+  Rücksprünge der eigenen Auslagerungen 0x1426D9663, 0x1426D9CDC, 0x1426D9D28). Im Spiel gemessen: die Zähler
+  normaler NPCs und Leichen bewegen sich (v0.6: jede Explosion +400 auf Zähler 4), die Höhle läuft
+  (v0.14: `hoehle_durchlauf=3`). → Für normale NPCs/Leichen ist `[rsp+0x50] != 0` **der Normalfall**, die Kürzung läuft.
+- Die Kürzung trifft nur die Bits 3..14. Bits 0xF..0x16 (Modus 1) bleiben bei jeder der drei Masken stehen – deshalb
+  kommen die Brüche heute durch.
+- Welche Maske gilt für die Fahrzeug-„Waffe“ 2335D2E1 / CEF2385B / 4C9EF866:
+  - 0x141700F30 („Explosions-Klasse“) ist wahr bei Ped-Sonderfeld des Angreifers (`[C+0x110]`), bei einer Gore-Tabelle
+    mit `alle_teile`, sonst bei Schadensart 7. Fahrzeug-„Waffen“ haben keine Gore-Tabelle (6. Lesung, `[W+0x68] = 0`;
+    v0.8 im Spiel: 0 Zählerbewegungen). Dass ein Zusammenstoß Schadensart 7 hätte, ist nicht belegt und unwahrscheinlich.
+    → `0xFFFF924F` [Vermutung, stark gestützt; Schadensart ist Laufzeitdatum].
+  - 0x1426E0370 ist wahr bei Ped-Komponente mit `[+0x10] & 0x20` und `[+0x898] != 0` oder Waffen-Flag
+    `[[[W+0x30]+0x10]+0x16E] & 0x20` → dann bliebe gar kein Stück. Für Fahrzeuge nicht bestimmbar (Laufzeitdaten).
+- Folge für Byte `01`→`00`:
+
+| getroffenes Teil | heute (Modus 1) | mit `00` (Modus 0) | nach Kürzung `0xFFFF924F` |
+|---|---|---|---|
+| Unterarm / Unterschenkel | Bruch 0x10/0x12/0x14/0x16 | Stück 4/7/0xA/0xD | **nichts** |
+| Teil mit Tag der Gruppe 0xF/0x11/0x13/0x15 | Bruch | 5/8/0xB/0xE oder gar keins | **nichts** |
+| Hand / Fuß | nichts (kein Modus-1-Tag) | Stück 3/6/9/0xC | Hand/Fuß ab |
+| Kopf | nichts | Stück 1 | Kopf-Weg (Bit 1 bleibt), nicht gelesen, was er zeigt |
+
+  Also: die Brüche entfallen, ein Glied geht trotzdem nicht ab. Neu käme höchstens „Hand/Fuß ab“ und der Kopf-Weg
+  dazu. Das ist nicht Kevins Soll. `halb` (Byte im Takt) würde nur die Hälfte der Brüche wegnehmen.
+
+## 4. Nebenbefund aus dem Log v0.15 (per Skript gezählt, 17:36–17:41)
+| Zeile | Anzahl |
+|---|---|
+| `teile-neu … klasse=glied spur=keine` (Rammen, Leichen) | 7 |
+| `teile-neu … spur=quetsch_bruch` (Rad) | 4 |
+| `teile-neu … klasse=abschnitt spur=quetsch_eintrag_weg` (Rad) | 3 |
+| `quetsch … stufe=bruch` / `stufe=eintrag_weg` | 8 / 10 |
+| `tod` | 5 |
+
+- Rad-Lauf: Bruch bei `wert_max` 16,5 / 11,7 / 13,7, Abriss (Eintrag weg) bei 76,9 und 64,4 (Körperteil 4 und 6).
+- **Messlücke (belegt durch das Log):** `teile-neu` meldet nur Bits an Peds, deren Maske schon vorher lesbar war.
+  Bei unverletzten NPCs ist sie es nicht. Zwei NPCs hatten ihre ersten Bits schon in der `tod`-Zeile, ohne
+  `teile-neu` und ohne `aufprall-ergebnis`:
+  - 17:38:00.777 Ped …20229…: 285 km/h, `zustand_vorher=0`, `abriss_vorbereitet=ja` (Stempel 190 ms alt),
+    `teile=0x220000` = Stücke 0x11 + 0x15 (Bruch, zwei Glieder).
+  - 17:38:01.033 Ped …2022F…: 285 km/h, `zustand_vorher=0`, `abriss_vorbereitet=ja` (Stempel 101 ms alt),
+    **`teile=0x100` = Stück 8 = Abschnitt (Modus 0, rechter Oberarm)**.
+  Beim ersten Aufprall kommt also doch mindestens einmal ein Abschnitt an – mit frischem Stempel, das heißt aus dem
+  Handler 0x14382AFB0 oder 0x142D79AB2, nicht aus dem Fahrzeug-Wurf [Vermutung zur Quelle]. Ob Kevin an diesem NPC
+  den Arm ab gesehen hat, ist nicht festgehalten; der Verwalter-Stand dazu fehlt im Log. Die Aussage der 12./13.
+  Lesung „der Handler liefert nie ein Stück 3..14“ beruhte auf derselben Messlücke und ist damit nicht mehr sicher.
+
+## 5. Was stattdessen möglich wäre (nichts gebaut, Kevin entscheidet)
+| | Änderung | Wirkung | Preis / offene Punkte |
+|---|---|---|---|
+| M | nur Messung: `teile-neu` auch für die ersten Bits (Maske „unbekannt“ als 0 werten, wenn der Ped vorher gesehen wurde), dazu Verwalter-Knochen in der Zeile | zeigt, wie oft der erste Aufprall schon einen Abschnitt bucht und ob er sichtbar wird (`verwalter_knochen` gestiegen) | kein Spielcode; ein Testlauf |
+| H | Code-Höhle am Aufruf 0x1426D84F4 wie v0.14: statt Modus 1 die drei Stücke des getroffenen Glieds in `[rsp+0x140]` verodern **und** die Kürzung für diesen Fall überspringen | „ganzes Glied ab“ auf dem Gore-Weg, den Granaten nehmen (v0.14 im Spiel bestätigt) | zweite Höhle; das Glied muss aus dem Teil bestimmt werden (Modus-1-Nummer → Glied); Ausstieg hinter der Kürzung muss gelesen werden. Der einfache Ausstieg 0x1426D873F ist **nicht** zustandsgleich: `[rsp+0x50]` wird später als Merker wiederverwendet (0x1426D8C34, gelesen 0x1426D9152 / 0x1426D9531 / 0x1426D9668) und stünde dann auf 1 statt 0 |
+| K | Kürzungs-Maske `0xFFFF924F` → `0xFFFFFFFF` (4 Byte, wie `explosion_ansatz`) plus Byte `00` | Unterarm/Unterschenkel-Stück ginge durch | gilt für **alle** Nicht-Explosions-Waffen, also auch Kugeln (heute nur Hand/Fuß) – verletzt „Kugeln unverändert“; Gruppe 0xF/0x11/0x13/0x15 bliebe trotzdem leer |
+| S | 6 Byte `45 31 C0 41 B1 01` → `41 B0 01 45 31 C9` (Modus 0, Verschiebung 1) | Verschiebung 1 wählt immer Stück 3/6/9/0xC des Glieds (0x145874BB0 gelesen) = Hand/Fuß, übersteht `0xFFFF924F` | nur Hand/Fuß ab, kein ganzes Glied; für die Gruppe 0xF/0x11/0x13/0x15 nur, wenn das Teil auch ein Modus-0-Tag trägt |
+
+Empfehlung zur Reihenfolge: erst M (schließt die Messlücke und klärt, ob der schon vorhandene Abschnitt beim ersten
+Aufprall sichtbar ist), dann H oder gar nichts. K und S erfüllen das Soll nicht.

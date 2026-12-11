@@ -7,6 +7,18 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die V
 
 ## [Unreleased]
 
+Keine Änderung am Code. Geplant war v0.16.0 mit `fahrzeug_wurf_abriss` (Fahrzeug-Wurf der Gore-Entscheidung von
+Modus 1 „Bruch“ auf Modus 0 „Abriss“, Byte 0x1426D8505). Das Pflicht-Gegenlesen (recherche-quetsch-stufen.md,
+„14. Lesung“) zeigt: hinter dem Aufruf streicht die Waffenklassen-Kürzung des Spiels (0x1426D8B90..0x1426D8BDD) die
+Stücke, die Modus 0 dort liefert – die Brüche würden entfallen, ohne dass ein Glied abgeht. Darum **nicht gebaut**.
+
+### Geändert
+
+- STAND.md: Ergebnis des Laufs v0.15.0 (Rammen = Fahrzeug-Wurf, Rad = Quetsch-Stufen), Begründung „v0.16.0 nicht
+  gebaut“, mögliche Wege (M/H/K/S).
+- recherche-quetsch-stufen.md: 14. Lesung angehängt (Tag-Tabelle Modus 0 / Modus 1, Weg hinter dem Fahrzeug-Wurf,
+  Messlücke bei den ersten Bits eines NPC).
+
 ## [0.15.0] - 11.12.2026
 
 Mess-Version fürs Rammen. Kein neuer Patch im Spielcode: die Lesung (recherche-quetsch-stufen.md, „13. Lesung“) konnte
