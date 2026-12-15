@@ -1,7 +1,132 @@
 # Stand: Better Gore
 
-- **Status:** in-arbeit
-- **Version:** 0.16.1 – wie 0.16.0, aber die Höhle sitzt jetzt am Sammelpunkt **0x1426D8BE2** (`mov eax,[rip+x]`,
+## Aktueller Stand – v0.24.0 (15.12.2026)
+
+- **Status:** in-arbeit. **v0.24.0 = Aufräum-Version ohne neue Funktion. Gebaut 15.12.2026, NICHT installiert.**
+  Dateien: `releases\v0.24.0\` (`better_gore.asi`, `better_gore.pdb`, `better-gore.ini`, `treffer-tabelle.ini`,
+  `SHA256SUMS.txt`). Rückfall: v0.23.0 aus `releases\`.
+- **Gelöst, von Kevin am 15.12.2026 im Spiel bestätigt** (Stand v0.23.0, alle Standard an):
+
+| Funktion | Schalter | Stelle im Spiel |
+|---|---|---|
+| Trefferzahl je Waffe und Körperteil, Bruch bei halber Grenze | `treffer_tabelle=1`, `treffer_bruch_stufe=1`, `treffer-tabelle.ini` | Höhle 0x1426D8BD1 + Gore-Tabellen |
+| Kopf nach der Tabelle (kopf = 40) | `kopf_schwelle=1` | Kopf-Schwelle des Spiels (Daten) |
+| Stärke-Tasten F2 / F3 mit Anzeige | `staerke_tasten=1` | keine neue Stelle |
+| Leiche mit fehlendem Glied tragen | `leiche_tragen_trotz_glied=1` | 4 Bytes bei 0x140D0DA98 |
+| Fleischbrocken bleiben 30 s | `brocken_partikel_code=1`, `brocken_partikel_s=30` | Höhle am Partikel-Start 0x144ADA46A |
+| Jeder Treffer zeigt seinen Einschuss-Effekt | `einschuss_jeder_treffer=1` | 6 Bytes NOP bei 0x141325143 |
+| Alles bis v0.16.1: Leichen-Fenster, Gore-Faktoren, Explosions-Höhle (v0.14), Fahrzeug-Wurf-Höhle (v0.16.1) | wie bisher | wie bisher |
+
+- **Offen:**
+
+| Was | Stand |
+|---|---|
+| „Echtes Glied als ein Stück“ (das abgetrennte Glied bleibt als ein Teil liegen) | nichts gebaut; Lesungen in recherche-brocken.md / recherche-liegenbleiben.md |
+| Nahkampf-Trefferzahlen | Tabelle BC77FF03 hat keine Stufen, der Zähler bewegt sich nicht; braucht einen eigenen Zähler (treffer-tabelle.md, Sonderfall C) |
+| Entfernungs-Stufen | die Punkte der weiteren Stufen folgen dem Verhältnis des Spiels (`entfernung = spiel`); im Spiel nur die erste Stufe gemessen |
+
+- **In v0.24.0 entfernt** (wirkungslos oder Messung für gelöste Fragen): `brocken_bleiben_s`, `brocken_bleiben_code`,
+  `brocken_partikel_daten`, `brocken_partikel_regeln`, `brocken_partikel_geteilt`, `messung_partikel_leben`,
+  `messung_hochheben`, `messung_hochheben_grund`, `messung_brocken`, `messung_liegen`, `messung_liegen_objekte`.
+  Diese Zeilen können aus der installierten `better-gore.ini` gestrichen werden; stehen sie noch drin, werden sie
+  still übergangen. `messung_einschuss` und `messung_partikel_start` bleiben, Standard jetzt 0.
+- Die Einträge unter „Verlauf“ sind der Stand zum jeweiligen Bau („NICHT getestet“ dort ist überholt, siehe oben).
+  Die Testpläne v0.19–v0.21 nennen Schalter und Log-Zeilen, die es ab v0.24.0 nicht mehr gibt.
+
+## Testplan v0.24.0 – Aufräum-Version: alles muss wie in v0.23.0 laufen – offen
+
+- **Soll:** Kevin merkt im Spiel keinen Unterschied zu v0.23.0. Im Log fehlen nur die Zeilen der entfernten Messungen.
+- **Ist:** offline belegt (CHANGELOG 0.24.0, „Geprüft“): alle Patch-Bytes und alle vier Höhlen sind Byte für Byte
+  gleich wie in v0.23.0. Im Spiel noch nicht gelaufen.
+- Installieren (macht der Leiter, Spiel beendet): nur die `.asi` tauschen. Die installierte `better-gore.ini` und
+  `treffer-tabelle.ini` können bleiben. `log=1` muss an sein, sonst gibt es die Zeilen unten nicht alle.
+
+**Startzeilen im `shvi.log` – alle müssen da sein, keine Zeile mit `FEHLER`:**
+
+| Nr | Zeile beginnt mit `better-gore: ` | Heißt |
+|---|---|---|
+| 1 | `geladen v0.24.0` | richtige Datei |
+| 2 | `gestartet (leichen_fenster_s=…` | ini gelesen |
+| 3 | `staerke-selbsttest: ok` | Rechnung der Anzeige stimmt |
+| 4 | `treffer-tabelle-datei: gelesen (treffer-tabelle.ini: 14 gruppen, 16 tabellen …` | Tabelle gelesen |
+| 5 | `treffer-grenzen: hand=80/40 unterarm=140/70 oberarm=180/90 fuss=100/50 unterschenkel=200/100 oberschenkel=250/125 … kopf=40` | Kevins Grenzen |
+| 6 | `leichen-fenster: …+0x33AB0EF … 10000 ms -> …` | Leichen-Sperre offen |
+| 7 | `fahrzeug-wurf: an (voll) …` | Wurf beim Rammen |
+| 8 | `explosion-glieder: an …` und `explosion-ansatz: an, …+0x26D8BC9 maske FFFFB6DF -> FFFFFFFF` | Explosionen |
+| 9 | `explosion-mehrere-glieder: an (wechsel), …+0x26D8B14 hoehle bei …` | Explosions-Höhle |
+| 10 | `fahrzeug-wurf-glied: an (halb), …+0x26D8BE2 hoehle bei … vorher 8B 05 44 FF 72 04` | Fahrzeug-Wurf-Höhle |
+| 11 | `treffer-hoehle: an, …+0x26D8BD1 hoehle bei … vorher 48 8D 8C 24 E0 00 00 00` | Treffer-Höhle |
+| 12 | `staerke: an, stufe=…%, tasten staerker=F3 schwaecher=F2` | Stärke-Tasten |
+| 13 | `kopf-schwelle: an, ziel 40 …` | Kopf |
+| 14 | `partikel-start: hoehle an, stelle …+0x4ADA46A (8 bytes, hoehle 130 bytes …` | Höhle am Partikel-Start |
+| 15 | `brocken-partikel: an, ziel 30 s, weg=code …` | Brocken bleiben 30 s |
+| 16 | `leiche-tragen: an (modus 1), stelle …+0xD0DA98, vorher B7 ED FF FF, jetzt 00 00 00 00` | Tragen |
+| 17 | `einschuss-jeder-treffer: an, stelle …+0x1325143, vorher 0F 85 4D 01 00 00, jetzt 90 90 90 90 90 90` | Einschuss |
+| 18 | später, nach dem ersten Tabellen-Lauf: `treffer-tabelle: an, … tabellen gesetzt …` und `treffer-liste: N eintraege in der hoehle …` (N > 0) | Punkte je Treffer gesetzt |
+
+Erlaubt und kein Fehler: `partikel-start: messung aus (ini messung_partikel_start=0)`, `einschuss-messung: aus (ini
+messung_einschuss=0)`, `fahrzeug-immer: aus`, `fahrzeug-aufprall: aus`, `fahrzeug-ganzes-glied: aus`,
+`treffer-schwelle: aus (ini treffer_schwelle=0)`. **Nicht mehr da** (so gewollt): `brocken-bleiben: …`,
+`partikel-leben: …`, `brocken-partikel: weg=daten …`, `hochheben-messung: …`, `hochheben-grund: …`.
+
+**5 kurze Spiel-Proben (Kevin spielt normal, je Probe Ja/Nein):**
+
+| Nr | Probe | Kevin soll sehen | Ja/Nein |
+|---|---|---|---|
+| 1 | Pistole auf einen Unterschenkel, Schüsse zählen; danach Sturmgewehr 1 Schuss auf einen Kopf | Bruch, dann Unterschenkel + Fuß ab nach der Zahl der Anzeige (Stufe 100 %: 7); Kopf weg nach 1 Schuss | |
+| 2 | F3 drücken, noch einmal F3, dann F2 | Kasten oben rechts, Stufe wechselt, Zeile der Waffe in der Hand markiert | |
+| 3 | einer Figur Unterarm oder Unterschenkel abschießen, töten, hingehen, Y halten | „Y halten“ erscheint, Tragen geht | |
+| 4 | ein Glied abtrennen (oder Granate), Brocken ansehen, Sekunden zählen | Fleischstücke bleiben rund 30 s liegen | |
+| 5 | 5 s Dauerfeuer auf eine Wand, dann eine Granate an eine Leiche und einen NPC über 60 km/h rammen | Einschuss-Effekt bei jedem Schuss; Granate und Rammen trennen Glieder ab wie bisher | |
+
+Befund → Folge: fehlt eine Startzeile oder steht `FEHLER` darin → Zeile melden, zurück auf v0.23.0. Probe Nein bei
+sauberen Startzeilen → Unterschied zu v0.23.0 beschreiben (Log nach `messungen\` sichern), nichts nachschieben.
+Preis ansehen (nur bei Bedarf): `messung_einschuss=1` und `messung_partikel_start=1` in die ini, Rückweg je `=0`.
+
+## Verlauf (ältere Stände)
+
+- **Version 0.23.0 (gebaut 15.12.2026, NICHT installiert, NICHT getestet):** (A) Fix `einschuss_jeder_treffer=1`:
+  6 Bytes bei 0x141325143 (`jne` der Effekt-Historie → 6 × NOP), jeder Treffer startet seinen Einschuss-Effekt.
+  **Preis:** jeder Schuss belegt einen der 512 Effekt-Plätze; bei viel Dauerfeuer können andere Effekte ausfallen,
+  fps können sinken; gilt auch für NPC-Schüsse. **Rückweg:** `einschuss_jeder_treffer=0`. (B) Lese-Messung
+  `messung_einschuss=1`: Effekt-Speicher x/512, Emitter, Partikel, Effekt-Historie, Schüsse je Sekunde, Grenzwerte
+  je Partikel-Info. `brocken_partikel_s` Standard bleibt 30. Siehe „Testplan v0.23.0“ unten.
+- **Version 0.22.0 (gebaut 15.12.2026, NICHT installiert, NICHT getestet):** sechste Höhle an 0x144ADA46A (dort
+  schreibt das Spiel die Lebenszeit in jeden neuen Partikel): zählt Modell-Partikel (`messung_partikel_start=1`) und
+  gibt ihnen mindestens `brocken_partikel_s` = 30 s (`brocken_partikel_code=1`). Der Daten-Weg A1 ist aus
+  (`brocken_partikel_daten=0`; im Lauf 15.12. standen 40 Kurven auf 30 s, Brocken unverändert). Siehe
+  „Testplan v0.22.0“ unten.
+- **Version 0.21.0 (gebaut 15.12.2026, NICHT installiert, NICHT getestet):** (A0) Messung `messung_partikel_leben`:
+  Lebens-Kurven der Emitter-Regeln hinter den 46 `ptxu_GameObject`-Regeln (nur Lesen). (A1) `brocken_partikel_s`
+  (Standard 0): diese Kurven per Daten hochsetzen, optional nur gewählte Regeln. (C) `leiche_tragen_trotz_glied=1`:
+  Vergleichswert bei 0x140D0DA98. Standard jetzt 0: `brocken_bleiben_s`, `brocken_bleiben_code`,
+  `messung_hochheben_grund`. Siehe „Testplan v0.21.0“ unten.
+- **Version 0.20.0 (gebaut 15.12.2026, NICHT installiert, NICHT getestet):** (A) Hochheben: Stelle nicht eindeutig →
+  **kein Fix**, zweite Mess-Stufe (Ring der Prüfungen: Ziel / Träger / Aufrufer; neue Stelle 0x140A34F96 merkt die
+  Trage-Art je Figur). (B) `brocken_bleiben_code=1`: Höhle an 0x1433571A5, jeder Gegenstand aus einem Partikel-Effekt
+  lebt mindestens `brocken_bleiben_s`. Ob die Gore-Brocken solche Gegenstände sind, zeigt erst der Zähler. Siehe
+  „Testplan v0.20.0“ unten.
+- **Version 0.19.0 (gebaut 15.12.2026, NICHT installiert, NICHT getestet):** (A) Messung `messung_hochheben_grund`
+  – vierte Code-Höhle, zählt nur: Grund-Code am Schreiber 0x145ED2150 und Läufe der Trage-Prüfung 0x141B479F0; kein Fix.
+  (B) `brocken_bleiben_s=60` – erster Versuch, Lebensdauer der Partikel-Gegenstände (Kandidat 2, Daten-Änderung ohne
+  Speicher-Suchlauf). Siehe „Testplan v0.19.0“ unten.
+- **Version 0.18.0 (gebaut 15.12.2026, NICHT installiert, NICHT getestet):** Stärke-Tasten F3 / F2 (globale Stufe
+  25–400 % auf die Wucht aller Gruppen, Anzeige mit Schüssen je Waffen-Gruppe und Körperteil, Stufe bleibt in
+  `better-gore-staerke.txt`) und Lese-Messung `messung_hochheben`. Kein neuer Patch, keine neue Höhle. Siehe
+  „Testplan v0.18.0“ unten.
+- **Version:** 0.17.0 – Trefferzahl je Waffe und Körperteil (`treffer_tabelle=1`): Punkte je Treffer aus
+  `treffer-tabelle.ini` (MG jetzt 25 als normale Kugelwaffe), dritte Code-Höhle an 0x1426D8BD1 (Grenze erreicht =
+  getroffenes Stück + alles darunter ab, halbe Grenze = Bruch, darunter nichts) **nur für Schusswaffen mit gesetzter
+  Tabelle**; Nahkampf und alle anderen Waffen laufen unverändert durch. Glieder-Schwelle des Spiels bleibt 100
+  (`treffer_schwelle=0`). **Gebaut 15.12.2026 (Nachbesserung am selben Tag), NICHT installiert, NICHT getestet.**
+  Siehe „Testplan v0.17.0“ unten. Rückfall: `treffer_tabelle=0` (= v0.16.2) oder v0.16.2 / v0.16.1 aus `releases\`.
+- **Verlust 15.12.2026 (eigener Fehler beim Bau):** `bauen.ps1 -Neu` hat `build\` gelöscht und damit das Messlog des
+  ersten Laufs von v0.16.2 (`build\shvi-v0.16.2-20261215.log`, 2551 Zeilen). Keine Kopie vorhanden. Seine Zahlen
+  stehen in treffer-tabelle.md und waffenliste.tsv. Lauf 2 liegt gesichert in
+  `messungen\shvi-v0.16.2-lauf2-20261215.log`. Ab jetzt: Messlogs nach `messungen\`, nie nach `build\`.
+- **Version 0.16.2 (Mess-Version, gelaufen 15.12.2026):** nur Lesen + Log, Patches und Höhlen wie v0.16.1: Tabellen je
+  Waffe, Schwellen, Treffer-Zähler je Schuss, Liegenbleiben, Brocken. Siehe „Messplan v0.16.2“ unten.
+- **Version 0.16.1 (eingespielt, Test Ja – siehe unten):** wie 0.16.0, aber die Höhle sitzt jetzt am Sammelpunkt **0x1426D8BE2** (`mov eax,[rip+x]`,
   6 Byte) statt auf dem gs:-Befehl dahinter. **Gebaut 11.12.2026, NICHT installiert, NICHT getestet.** Grund: v0.16.0
   meldete im Spiel `fahrzeug-wurf-glied: FEHLER signatur 0 mal gefunden` – der Emulator ersetzt im geladenen Abbild
   TLS-Zugriffe (`65 …`) durch einen Thunk-Aufruf, die exe auf der Platte stimmt dort nicht mit dem Spiel überein
@@ -19,6 +144,395 @@
   `explosion_glied_teile=alle`, `explosion_ansatz=1`, `messung_fahrzeug=1`, `tabellen_log=0`. Für v0.16 siehe
   „Installieren v0.16.0“ unten (eine Zeile ändern, zwei ergänzen).
 - **Angelegt:** 10.12.2026 aus `vorlagen\shvi-plugin`
+
+## Testplan v0.23.0 – Einschuss: jeder Treffer + Messung – offen
+
+Dateien: `releases\v0.23.0\` (`better_gore.asi`, `better-gore.ini`, `treffer-tabelle.ini`). Nicht installiert.
+In Kevins ini neu: `einschuss_jeder_treffer=1`, `messung_einschuss=1`; `log=1` muss an sein.
+
+**Ablauf (ein Lauf, vorher/nachher über den Schalter):**
+1. Lauf A mit `einschuss_jeder_treffer=0`: 10 s Dauerfeuer (Sturmgewehr oder MP) auf eine Wand, dann auf eine Person.
+2. Lauf B mit `einschuss_jeder_treffer=1`: dasselbe. Dazu einmal eine Schießerei mit mehreren NPCs (Preis ansehen).
+3. Ja/Nein: „In B kommt der Effekt bei jedem Schuss?“ und „In B fehlen andere Effekte / ruckelt es?“ Log sichern nach
+   `messungen\`.
+
+| Zeile im Log | Was sie sagt | Ja/Nein | Gefunden |
+|---|---|---|---|
+| `einschuss-jeder-treffer: an, stelle …+0x1325143, vorher 0F 85 4D 01 00 00, jetzt 90 90 90 90 90 90` | Patch sitzt (`FEHLER … nichts geaendert` = sitzt nicht) | | |
+| `einschuss-messung: an … ok` (6 mal ok) | alle Adressen gefunden | | |
+| `einschuss-info … zeit=T s umkreis=R m` | die echten Grenzwerte des Spiels je Info | | |
+| `einschuss-schuesse: +N in 1.0 s … geschaetzt R …` | N = Schüsse, R = Effekte je Sekunde | | |
+| `einschuss-speicher: effekte=x/512 (hoechst M) …` | der Preis: wie voll der Speicher wird | | |
+| `bilanz-einschuss: … sekunden_effekte_voll=…` | wie lange der Speicher voll war | | |
+
+**Ablesen (H) Historie gegen (P) Platzmangel – Lauf A (Original):**
+- (H): `effekte` weit unter 512, in `einschuss-historie` steht je Effekt nur 1 Eintrag (`doppelt_im_umkreis=0`), und
+  `geschaetzt` liegt bei etwa 1/`zeit` (z. B. 3–4 je s) bei 10–15 Schüssen je s. Dann ist `zeit` × Feuerrate ≈ 3–4.
+- (P): `EFFEKTE_VOLL`, `EMITTER_VOLL` oder `PARTIKEL_GEKUERZT` beim Feuern, `sekunden_…_voll` > 0.
+- beides nein: Zähler-Höhle nötig (recherche-einschuss.md, Tabelle „Nächster Beleg“).
+
+**Lauf B (Patch):** `doppelt_im_umkreis` > 0 = Einträge, die das Original abgelehnt hätte (Beweis, dass die Sperre
+gegriffen hätte). `geschaetzt` und `effekte +E` steigen etwa im Takt der Schüsse. `effekte hoechst` zeigt den Preis.
+
+Grenze der Messung: die Historie wird 1× je Sekunde gelesen, `neu` ist eine Untergrenze. `effekte=-1` = unlesbar.
+
+## Testplan v0.22.0 – Partikel-Start: messen und begrenzen – offen
+
+**Gebaut 15.12.2026, NICHT installiert, NICHT im Spiel getestet.** `releases\v0.22.0\` (asi, pdb, Beispiel-ini,
+`treffer-tabelle.ini`). Stand davor: v0.21.0 lief am 15.12. mit `brocken_partikel_s=30` (Log
+`messungen\shvi-v0.21.0-lauf2-30s-20261215.log`): Werte gesetzt, Brocken verschwinden wie vorher = dritter
+wirkungsloser Versuch.
+
+In der installierten `better-gore.ini` ergänzen (fehlen die Zeilen, gilt derselbe Standard):
+`brocken_partikel_s=30` (bleibt), `brocken_partikel_code=1`, `brocken_partikel_daten=0`,
+`brocken_partikel_nur_gameobject=0`, `messung_partikel_start=1`, `log=1`.
+
+Soll nach dem Start: `partikel-start: hoehle an, stelle …+0x4ADA46A (8 bytes, hoehle 130 bytes …)` und
+`brocken-partikel: an, ziel 30 s, weg=code …`. Bei `FEHLER signatur …` / `FEHLER die bytes …` ist nichts geändert
+(dann die Zeile melden: Live-Bytes ≠ exe).
+
+Test: normal spielen, ein Glied abtrennen, Brocken ansehen, Zeit schätzen. Im Log die Zeilen `partikel-start` zur
+selben Sekunde lesen:
+
+| Was im Log steht | Was Kevin sieht | Heißt |
+|---|---|---|
+| keine Zeile `partikel-start`, wenn Brocken fliegen | egal | (d) die Brocken sind nicht diese Modell-Partikel (oder ein anderer Start-Weg) |
+| `+N … original min 2–14 s … begrenzt=+N` | Brocken bleiben ~30 s | gelöst; (a) / (b): die Kurve wurde nicht benutzt bzw. überschrieben |
+| `+N … begrenzt=+N` | Brocken weg wie vorher | (c) sie starten mit 30 s und sterben anders (Lesung (4): Kollision, Effekt-Ende …) |
+| `+N … begrenzt=+0`, original schon ≥ 30 s | Brocken weg wie vorher | (c), und die Lebenszeit war nie der Grund |
+| `+N … begrenzt=+0`, original kurz, `gameobject=0` und `nur_gameobject=1` | – | Maske schließt die Regel aus → `brocken_partikel_nur_gameobject=0` |
+
+Nur für die Frage (a) / (b) gegen „Kurve wirkt“: einmal mit `brocken_partikel_daten=1` und `brocken_partikel_code=0`
+laufen – zeigt `original` dann weiter 2–3 s, wird die Kurve nicht benutzt; zeigt es 30 s, wirkt sie.
+
+Achten auf: Trümmer / Hülsen / Glas, die jetzt 30 s liegen (dann `brocken_partikel_nur_gameobject=1`); fehlende
+Effekte bei viel Geballer (Partikel-Speicher 5952). Rückweg: `brocken_partikel_code=0`, ganz ohne Stelle zusätzlich
+`messung_partikel_start=0`; oder v0.21.0.
+
+## Testplan v0.21.0 – Partikel-Leben messen, Leiche trotz fehlendem Glied tragen – offen
+
+**Gebaut 15.12.2026, NICHT installiert, NICHT im Spiel getestet.** `releases\v0.21.0\` (asi, pdb, Beispiel-ini,
+`treffer-tabelle.ini`). In der installierten `better-gore.ini` setzen (falls die Zeilen dort stehen, sonst gilt der
+Standard): `brocken_bleiben_s=0`, `brocken_bleiben_code=0`, `messung_hochheben_grund=0`; neu (Standard):
+`messung_partikel_leben=1`, `brocken_partikel_s=0`, `brocken_partikel_regeln=`, `brocken_partikel_geteilt=0`,
+`leiche_tragen_trotz_glied=1`. Rückweg: `leiche_tragen_trotz_glied=0`, `messung_partikel_leben=0`, oder v0.20.0.
+
+**Preis (Kevin entscheidet):** `leiche_tragen_trotz_glied` gilt für alle Interaktionen, die diese Prüfung benutzen
+(7 Aufrufer von 0x140D0D810), nicht nur fürs Tragen; die Animation ohne die Knochen ist ungelesen; danach können
+Nachbar-Zweige ablehnen (0x4B, 0x4D). `brocken_partikel_s` (erst Lauf 2): mehr lebende Partikel (5952 Plätze für
+alles), Ausblenden wird gestreckt, ohne Liste alle Modell-Partikel dieser Art. Einzelheiten: CHANGELOG 0.21.0.
+
+Lauf 1 (Messung + Hochheben):
+
+| Schritt | Was Kevin tut | Was Kevin sehen soll | Zeile im shvi.log |
+|---|---|---|---|
+| 0 | Spiel starten, Spielstand laden, 15 s warten | nichts Neues | `leiche-tragen: an (modus 1), stelle …+0xD0DA98, vorher B7 ED FF FF, jetzt 00 00 00 00`; `partikel-leben: bereit …`; danach viele `partikel-leben regel_schluessel=…` und `partikel-leben-summe: …`; `brocken-partikel: aus`. **Keine** Zeile mit `FEHLER` |
+| 1 | eine Figur töten (Körper ganz), hingehen, Y halten, ablegen | „Y halten“, Tragen geht wie immer | `hochheben-leiche … verwalter_maske=0x0 (kein_eintrag) sperre_4C=nein sperre_nach_patch=nein` |
+| 2 | einer Figur **Unterarm oder Unterschenkel** abschießen, töten, hingehen, Y halten, ein Stück tragen, ablegen | **„Y halten“ erscheint, Tragen geht.** Achten auf: Bildfehler der Trage-Animation, Griff ins Leere, verdrehter Stumpf, Absturz | `hochheben-leiche … verwalter_maske=0x… sperre_4C=ja sperre_nach_patch=nein` |
+| 3 | dasselbe mit einem **ganzen Arm / Bein** ab und einmal mit Kopf ab | Modus 1: Hinweis kommt auch hier | wie Schritt 2; bei Kopf ab zeigt `verwalter_maske`, ob Bit 0 gesetzt ist |
+| 4 | Brocken erzeugen (Abtrennen, Explosion), Sekunden zählen wie bisher | Zeiten wie im Original (2–3 / 4–5 / ~7 / 12 s) | keine neue Zeile nötig – die Zeiten werden mit den `p0_min` / `p0_max` der Zeilen aus Schritt 0 verglichen |
+| 5 | Spiel beenden | – | Log nach `messungen\` sichern |
+
+Befund → Bedeutung:
+- Zeilen `partikel-leben` mit `modus=2 r411=1` und `p0_min` / `p0_max` nahe 2–3, 4–5, 7, 12 → das sind die
+  Brocken-Regeln; ihre `regel_schluessel` kommen in `brocken_partikel_regeln=` (Lauf 2).
+- `punkte=0 gemeinsame_vorgabe` bei diesen Regeln → per Daten nicht änderbar → A2 (Code-Stelle 0x144ADA46A) prüfen.
+- `evolution=1` und die Zeiten passen nicht zu `p0` → eine Evolution ersetzt den Wert; A1 wirkt dann evtl. nicht.
+- `geteilt_mit` > 0 / `fremde_partikel_regeln` > 0 → der Emitter gehört auch anderen Effekten; A1 lässt ihn aus,
+  solange `brocken_partikel_geteilt=0`.
+- Keine Zeile passt zu Kevins Zeiten → die Annahme „Lebens-Kurve trägt die Zeit“ ist falsch → zurück zur Lesung.
+- Schritt 2 ohne Hinweis trotz `sperre_nach_patch=nein` → ein Nachbar-Zweig lehnt ab (0x4B / 0x4D) oder die
+  Definition hat Bit 11 nicht; weiterlesen, nicht raten.
+
+Lauf 2 (erst nach Kevins Entscheidung): `brocken_partikel_regeln=<Schlüssel aus Lauf 1>`, `brocken_partikel_s=20`
+(kleiner Wert zuerst). Soll: `brocken-partikel: an, ziel 20 s, emitter gesetzt=N …` mit N > 0, je Emitter eine Zeile
+`brocken-partikel-emitter … vorher … -> …`; Brocken bleiben rund 20–25 s. Dauerfeuer / mehrere Explosionen: fallen
+Effekte aus (Blut, Rauch fehlt)? Dann ist der Partikel-Speicher voll → Wert senken.
+
+## Testplan v0.20.0 – Ziel-Messung Hochheben + Brocken bleiben über Code – offen
+
+**Gebaut 15.12.2026, NICHT installiert, NICHT im Spiel getestet.** `releases\v0.20.0\` (asi, pdb, Beispiel-ini,
+`treffer-tabelle.ini`). Die installierte `better-gore.ini` braucht keine Änderung (fehlende Zeilen = Standard:
+`messung_hochheben_grund=1`, `brocken_bleiben_s=60`, `brocken_bleiben_code=1`). Rückweg: `brocken_bleiben_code=0`,
+`messung_hochheben_grund=0`, oder v0.19.0 / v0.18.0 aus `releases\`.
+
+**Preis (Kevin entscheidet):** `brocken_bleiben_code` gilt für **alle** Gegenstände aus Partikel-Effekten, nicht nur
+Gore; mehr liegende Gegenstände = mehr Last; **keine Obergrenze der Anzahl**. Die Hochheben-Messung ändert drei
+Stellen im Spielcode (nur Zählen / Merken). Einzelheiten: CHANGELOG 0.20.0, „Preis“.
+
+| Schritt | Was Kevin tut | Was Kevin sehen soll | Zeile im shvi.log |
+|---|---|---|---|
+| 0 | Spiel starten, Spielstand laden | nichts Neues | `brocken-bleiben: an, ziel 60 s, weg=code, stelle …`; `hochheben-ziel: an (nur merken) …`; `hochheben-grund: an (nur zaehlen) …`. **Keine** Zeile mit `FEHLER` oder `FEHLT` |
+| 1 | eine Figur mit Kopfschuss töten (Körper ganz), hingehen, 5 s stehen, **nicht schießen**, Y halten, wieder ablegen | Hinweis „Y halten“, Hochheben geht | `hochheben-ziel: leiche id=… fehlende_teile=0x0 pruefung_lief=ja … trage_art=0x…` |
+| 2 | einer zweiten Figur Unterschenkel oder Unterarm abschießen, töten, hingehen (weg von der ersten), 10 s stehen, **nicht schießen**, Y drücken | kein Hinweis (der Fehler) | `hochheben-ziel: leiche id=… fehlende_teile=0x… pruefung_lief=ja\|nein … trage_art=…` – der Unterschied zu Schritt 1 ist die gesuchte Stelle |
+| 3 | beim Abtrennen in Schritt 2 und bei einer Explosion auf Brocken und Knochen achten, Sekunden zählen | Brocken / Knochen bleiben rund 60 s | nach höchstens 60 s `bilanz-brocken-bleiben: weg=code hoehle=an gegenstaende=N (+n) verlaengert=M (+m) letzte_original_ms=…` |
+| 4 | zwei Minuten normal spielen (Schießerei, Explosion, Autofahrt) | kein Ruckeln mehr als sonst, kein Müll, der sich sichtbar stapelt | `bilanz-hochheben-ziel: …`; `bilanz-brocken-bleiben: …` |
+| 5 | Spiel beenden | – | Log nach `messungen\` sichern |
+
+Befund → Bedeutung:
+- `pruefung_lief=nein` an der Leiche ohne Glied, `=ja` an der ganzen → die Auswahl vor 0x141B479F0 ist die Stelle;
+  weiterlesen bei den Aufrufern aus `hochheben-ring`.
+- `pruefung_lief=ja`, aber `trage_art` anders als an der ganzen Leiche (oder `keine_probe`) → die Regelliste
+  (0x140A35080) ist die Stelle.
+- `gegenstaende` steigt beim Abtrennen **nicht** → die Gore-Brocken sind reine Partikel (Modus 2); dann wirkt dieser
+  Weg nicht und es fehlt die Stelle für das Partikel-Leben (recherche-brocken.md „Lesung 15.12. (2)“, Nicht belegt).
+- `verlaengert` steigt, Brocken bleiben trotzdem nicht → jemand anderes räumt sie ab (Pool-Grenze), weiterlesen.
+
+## Testplan v0.19.0 – Grund-Messung Hochheben + Brocken bleiben – offen
+
+**Gebaut 15.12.2026, NICHT installiert, NICHT im Spiel getestet.** `releases\v0.19.0\` (asi, pdb, Beispiel-ini,
+`treffer-tabelle.ini`). Die installierte `better-gore.ini` braucht keine Änderung (fehlende Zeilen = Standard:
+`messung_hochheben_grund=1`, `brocken_bleiben_s=60`). Rückweg: `messung_hochheben_grund=0`, `brocken_bleiben_s=0`, oder
+v0.18.0 aus `releases\`.
+
+**Preis (Kevin entscheidet):** `brocken_bleiben_s` gilt für **alle** Effekte, die Gegenstände in die Welt legen, nicht
+nur für Gore; mehr liegende Gegenstände = mehr Last; **keine Obergrenze der Anzahl**. Wirkt nur bei Effekten mit
+Modus 1. `messung_hochheben_grund` ändert zwei Stellen im Spielcode (nur Zählen). Einzelheiten: CHANGELOG 0.19.0, „Preis“.
+
+| Schritt | Was Kevin tut | Was Kevin sehen soll | Zeile im shvi.log |
+|---|---|---|---|
+| 0 | Spiel starten, Spielstand laden | nichts Neues | `hochheben-grund: an (nur zaehlen), grund-schreiber …`; `brocken-bleiben: bereit, ziel 60 s …`; nach rund 5 s `brocken-bleiben: an, ziel 60 s, verhalten gesetzt=N (vorher min/max …)`. **Keine** Zeile mit `FEHLER` |
+| 1 | eine Figur mit Kopfschuss töten (Körper ganz), hingehen, 5 s stehen, Y halten | Hinweis „Y halten“, Hochheben geht | `hochheben-leiche … fehlende_teile=0x0 … C10=…`; `hochheben-grund: … pruefung=+N leichen_4m: glied_fehlt=0 ohne_fehlendes_glied=1` |
+| 2 | einer zweiten Figur Fuß / Bein / Arm abschießen, töten, hingehen (weg von der ersten), 5 s stehen, Y drücken | kein Hinweis (der Fehler) | `hochheben-grund: 0x..=+N … leichen_4m: glied_fehlt=1 ohne_fehlendes_glied=0` – **der Grund, der in Schritt 1 fehlt, ist der gesuchte**; steht dort `pruefung=+0`, fällt die Entscheidung vor der Prüfung |
+| 3 | beim Abtrennen in Schritt 2 auf Brocken und Knochen achten, Sekunden zählen | Brocken / Knochen bleiben länger als 2–3 s (Ziel 60 s) | `brocken-bleiben-verhalten adr=… modus=1 min=… max=… -> gesetzt`; bei `modus=0` oder `verhalten gesetzt=0` wirkt dieser Weg nicht |
+| 4 | zwei Minuten normal spielen (Schießerei, Explosion) | kein Ruckeln mehr als sonst, keine Gegenstände, die nie verschwinden | `bilanz-hochheben-grund: …`; `bilanz-brocken-bleiben: … schreibfehler=0` |
+| 5 | Spiel beenden | – | Log nach `messungen\` sichern |
+
+Ja/Nein für die Auswertung: (1) `hochheben-grund: an`? (2) Gibt es an der Leiche ohne Glied einen Grund, der an der
+ganzen fehlt? Welcher? (3) `verhalten gesetzt` > 0? (4) Bleiben die Brocken sichtbar länger? (5) `ohne_kennbit=0` im
+ersten Lauf?
+
+## Testplan v0.18.0 – Stärke-Tasten + Messung Hochheben – offen
+
+**Gebaut 15.12.2026, NICHT installiert, NICHT im Spiel getestet.** `releases\v0.18.0\` (asi, pdb, Beispiel-ini,
+`treffer-tabelle.ini`). Kein neuer Patch, keine neue Höhle. Rückweg: `staerke_tasten=0`, `messung_hochheben=0`, oder
+v0.17.1 aus `releases\`. Die installierte `better-gore.ini` braucht keine Änderung (fehlende Zeilen = Standard:
+`staerke_tasten=1`, `taste_staerker=F3`, `taste_schwaecher=F2`, `messung_hochheben=1`).
+
+Tasten-Belegung, gelesen 15.12.2026 (Quelltext, nicht im Spiel gedrückt):
+
+| Taste | Belegt durch | Quelle |
+|---|---|---|
+| F1 | frei (nur als Wort in einem Kommentar) | vodka-1 `larp-game\src\prompts.rs:249` |
+| **F2** | **frei → schwächer** | kein Treffer in Trainer, Emulator, Notwehr, `vodka-play\bindings.ini` |
+| **F3** | **frei → stärker** | wie F2 |
+| F4 | Trainer: Menü | `ultimate-trainer\src\input.cpp:719` |
+| F5 | Emulator: Zu-Fuß-Modus (Maus/Tastatur) | `larp-hle\src\modules\gameinput\mnk.rs:2952` |
+| F6 | Emulator: Mauszeiger frei; im Diagnose-Bau Bild-Mitschnitt | `mnk.rs:2956`, `gameinput.rs:456` |
+| F7 | Emulator: Ich-Perspektive | `gameinput.rs:482` |
+| F8 | Emulator: Auto-Zentrieren (nur wenn dessen Hook aktiv ist); im Diagnose-Bau Pass-Rekorder (nur wenn eingeschaltet) | `mnk.rs:2966`, `gameinput.rs:456`, `larp-gpu\src\passrec.rs:1134` |
+| F9 | Emulator: Leistungs-Anzeige, immer aktiv | `gameinput.rs:440`, Aufruf `:1809` |
+| F10 | Emulator: Einstellungs-Menü | `gameinput.rs:481` |
+| F11 | Trainer: NoClip | `input.cpp:833` |
+| F12 | frei im Quelltext; nicht gewählt (Windows reserviert F12 für Debugger, Steam nimmt es für Bildschirmfotos) | – |
+
+Notwehr (`fertig\notwehr\src`) liest keine Taste. Der Emulator-Quelltext ist `D:\VIctory-build\vodka-1`, Zweig
+`kevin-vodka19` (Commit 23e7a1fd).
+
+| Schritt | Was Kevin tut | Was Kevin sehen soll | Zeile im shvi.log |
+|---|---|---|---|
+| 0 | Spiel starten | nichts Neues | `staerke-selbsttest: ok`; `staerke: an, stufe=100%, tasten staerker=F3 schwaecher=F2, datei=…better-gore-staerke.txt`; nach dem ersten Tabellen-Lauf 11 × `staerke-zeile gruppe=… quelle=tabelle stufe=100%` |
+| 1 | einmal F3 | Kasten rechts oben, „Better Gore – Stärke 100 %“, Tabelle, Stufe 100 markiert; Stufe bleibt | keine neue Zeile (`anzeige_gezeigt` in `bilanz-treffer` +1) |
+| 2 | noch einmal F3, solange der Kasten da ist | Titel „Stärke 150 %“, Zahlen kleiner, Stufe 150 markiert | `staerke-wechsel: 100% -> 150% (tabellen neu gesetzt=N, erwartet bis 13)`, dann 11 × `staerke-zeile … stufe=150%` |
+| 3 | Waffe wechseln, während der Kasten sichtbar ist | die Zeile der Waffen-Gruppe ist rot hinterlegt und fett | – |
+| 4 | F2 mehrmals bis 25 % | Zahlen größer; bei 25 % ändert weiteres F2 nichts | je Druck `staerke-wechsel: …` |
+| 5 | bei 25 % und bei 400 % je eine Figur ins Bein / in den Kopf schießen und mitzählen | Schüsse passen zur Spalte (± Streuung, Entfernung) | `treffer` / `glieder`-Zeilen wie in v0.17 |
+| 6 | 6 s nichts drücken | Kasten blendet aus | – |
+| 7 | Spiel beenden, neu starten | Stufe ist die zuletzt gewählte | `staerke: an, stufe=<gewählt>%` |
+| 8 | Spiel im Hintergrund (Alt-Tab), F3 drücken | nichts | keine Zeile |
+| 9 | **Hochheben:** je 10 s neben eine Leiche ohne Kopf, neben eine ohne Arm/Bein und neben eine ganze stellen (näher als 4 m, **keine Taste nötig**) | „Y halten“ erscheint oder nicht – Uhrzeit merken | `hochheben-messung: an …`; je Leiche `hochheben-leiche id=… fehlende_teile=0x… C14=… C3C=… C41=… grund1E=… grund1F=… grund22=… trageflag_bit3=… bit6=… carriable=… abstand=… erstsicht` |
+
+Befund → Bedeutung (Hochheben; Fix-Kandidaten aus `recherche-hochheben.md`):
+
+| Unterschied „ohne Arm/Bein“ gegen „ohne Kopf / ganz“ | Bedeutung | Kandidat |
+|---|---|---|
+| `grund1E=ja` nur bei Arm/Bein | Abbruch 0x1E (C+0x3C Bit 4/5 oder C+0x41 Bit 5) | 2: Sprung bei 0x141B47D16 nicht nehmen (1-Wert-Patch), Abwägung Kevin |
+| `grund1F=ja` nur bei Arm/Bein | Abbruch 0x1F (C+0x14 Bit 1) | 2: Sprung bei 0x141B47D28 |
+| `grund22=ja` nur bei Arm/Bein | Abbruch 0x22 (C+0x14 Bit 12) | 2: Sprung bei 0x141B47D32 |
+| `trageflag_bit3=0` oder `bit6=0` nur bei Arm/Bein | Abbruch 0x12 bzw. 0x43 (Flag fehlt) | 1: `_SET_ENTITY_CARRYING_FLAG(ped, 0x48, 1)` je Tick, geringes Risiko |
+| `carriable=0` nur bei Arm/Bein | Abbruch 0x30 möglich (byte[ent+0xED] Bit 0) | noch keiner belegt – erst nachlesen, wer das Bit setzt |
+| alle Werte gleich | Grund liegt woanders (0x70 Trage-Konfiguration, 0x14 Physik-Zeiger, 0x73, 0x24 …) | Grund-Code selbst messen (Zähler in 0x145ED2150 = Hook, eigener Auftrag) |
+| `C14=keins` | Leiche hat keine Komponente C – dann laufen 0x1E/0x1F/0x22 gar nicht | wie „alle Werte gleich“ |
+
+Die Messung liest nur Zustände; sie beweist nicht, welcher Zweig wirklich abbricht (mehrere Gründe können zugleich
+zutreffen, die Prüfung nimmt den ersten). Der Grund-Code selbst ist ohne Hook nicht lesbar: 0x145ED2150 schreibt ihn in
+eine Struktur des Aufrufers, deren Adresse nur im Aufruf bekannt ist.
+
+Nicht im Spiel belegt (v0.18.0): dass die Anzeige erscheint und gut sitzt; dass F2/F3 im Spiel nichts anderes
+auslösen; dass der Wechsel sofort wirkt; die Zahl `tabellen neu gesetzt` (erwartet bis zu 13 = Tabellen mit Zahl); die
+Zuordnung Waffe in der Hand → Zeile; alle Werte der Messung Hochheben.
+
+Bekannt: `build\shvi\better-gore.ini` ist noch die Beispiel-ini von v0.17.0 (der Simulator schreibt sie nur, wenn sie
+fehlt). Die Beispiel-ini in `releases\v0.18.0\` stammt aus einem Simulator-Lauf in einem leeren Ordner. Die eingebauten
+Standardwerte (`kHitDefaultIni`, gelten nur ohne `treffer-tabelle.ini`) sind noch die Zahlen von v0.17.0 (kopf 25,
+pistole 10 …), nicht die von v0.17.1.
+
+## Testplan v0.17.0 – Trefferzahl je Waffe und Körperteil – offen
+
+- **Soll:** Jede Schusswaffe trennt ein Glied nach der Trefferzahl aus Kevins Tabelle ab: halbe Grenze = offener
+  Bruch, Grenze = getroffenes Stück und alles darunter ab. Darunter passiert nichts (auch nicht per Zufall).
+  Nahkampf, Granaten, Rammen und die Spielfigur bleiben wie in v0.16.2.
+- **Ist (v0.16.2):** Kugeln trennen nur Hand oder Fuß ab, per Zufallswurf oder ab 100 Punkten; der Rest des Glieds
+  bleibt immer dran (Kürzung auf Maske …924F).
+- **Wie es entscheidet:** Der Zähler gilt je Glied (ein Zähler für den ganzen Arm / das ganze Bein, alle Waffen
+  zusammen). Welches Stück „getroffen“ ist, sagt das Spiel (rumpfnächstes gesetztes Stück). Die Höhle vergleicht den
+  Zähler mit der Grenze dieses Stücks – aber nur, wenn Waffe und Variante in ihrer Liste stehen (= ihre Tabelle hat in
+  `treffer-tabelle.ini` einen Wert). Nach einem Abriss setzt das Spiel den Zähler auf 0.
+- **Schwelle 100 bleibt** (`treffer_schwelle=0`): Pistolen, MPs, Sturmgewehre und DMR haben Chance 0, bei ihnen
+  beginnt alles erst bei 100 Punkten. Stufen unter 100 fallen deshalb auf 100 (Hand ab bei 100 statt 80, kein Bruch
+  an Hand und Fuß, Bruch an Unterarm/Oberarm bei 100). Grund und Alternative: „Preis und Rückweg“.
+- **Kopf:** Schwelle und Weg unverändert. Aber die Punkte je Treffer gelten auch für den Kopf-Zähler (9-mm-Pistole 10
+  statt 8 Treffer bis 100, Schrot 2 Schüsse statt 1, MG 4 statt 1; ganze Liste im CHANGELOG, „Kopf und Schwelle“).
+- Nicht im Spiel getestet.
+
+### Installieren v0.17.0 (macht der Leiter, Spiel beendet)
+
+1. `D:\gta6-mods\vorlagen\installieren.ps1 -Mod D:\gta6-mods\in-arbeit\better-gore -Version 0.17.0 -Grund "v0.17.0 Trefferzahl je Waffe und Koerperteil"`
+   (kopiert nur die `.asi`).
+2. `releases\v0.17.0\treffer-tabelle.ini` von Hand nach `<Spiel>\shvi\` legen, **neben** `better-gore.ini`. Fehlt sie,
+   gelten die eingebauten Standardwerte (gleiche Zahlen) und im Log steht `treffer-tabelle-datei: fehlt …`.
+3. Eingespielte `better-gore.ini` vorher sichern, dann diese Zeilen (alles andere bleibt, wie es ist):
+
+| Zeile | für v0.17.0 | Grund |
+|---|---|---|
+| `treffer_tabelle` | **`treffer_tabelle=1`** ergänzen | Hauptschalter (fehlt die Zeile, gilt 1 ohnehin) |
+| `treffer_bruch_stufe` | **`treffer_bruch_stufe=1`** ergänzen | Bruch ab halber Grenze |
+| `treffer_schwelle` | **`treffer_schwelle=0`** ergänzen | Schwelle des Spiels bleibt 100 (fehlt die Zeile, gilt 0 ohnehin) |
+| `messung_treffer` | `1` (bleibt) | liefert die `treffer …`-Zeilen für die Auswertung |
+| `tabellen_log` | **`0`** | Messung 1 ist erledigt |
+| `messung_liegen` | **`0`** | Messung 4 ist erledigt |
+| `messung_brocken` | **`0`** | Messung 6 ist erledigt (keine Skript-Verweise, keine Speicher-Suche mehr) |
+
+Achtung: fehlen die drei `messung_*`/`tabellen_log`-Zeilen in der eingespielten ini, gelten jetzt die neuen
+Standardwerte (0); stehen sie noch auf 1, bleiben die Messungen an.
+
+### Ablauf (Kevin spielt normal; zu jedem Schritt die Uhrzeit merken; je Schritt eine frische Leiche oder ein frisches Glied)
+
+Alle Trefferzahlen gelten aus der Nähe (erste Entfernungsstufe). Aus der Ferne zählt ein Treffer weniger.
+
+| Nr | Schritt | Erwartete Log-Zeile | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 0 | Spiel starten, Spielstand laden | `treffer-tabelle-datei: gelesen (…)`, `treffer-grenzen: hand=80/40 …`, `treffer-hoehle: an, <modul>+0x26D8BD1 … vorher 48 8D 8C 24 E0 00 00 00 gelesen E9 … 90 90 90`, `treffer-schwelle: aus (ini treffer_schwelle=0) …`, `treffer-tabelle: an, 13 tabellen gesetzt (9 davon mit neuem wert), 62 waffen-varianten …`, `treffer-tabelle-zeile tabelle=0335A6FD gruppe=mg … zuwachs=25/13/13 … als_kugelwaffe=1`, `treffer-liste: N eintraege in der hoehle …` (N > 0); **keine** Zeile mit `FEHLER` | | – | |
+| 1 | Pistole: 10 Schüsse auf EINEN Unterschenkel | `treffer …` mit +10 je Schuss am Bein-Index (2 oder 3); beim 10. Schuss (100 Punkte) `bruch_stufe` in `bilanz-treffer` +1, `stuecke_neu=bruch_…` | | Bruch bei Schuss Nr. … | |
+| 2 | weiter bis 20 Schüsse, selber Unterschenkel | bei 200 Punkten `kuerzung_offen` +1, `teile_neu` mit Unterschenkel + Fuß, Rücksetzer am Bein-Index | | Unterschenkel + Fuß ab bei Schuss Nr. … | |
+| 3 | Schrotflinte aus der Nähe: 2 Schüsse auf einen Unterschenkel | je Schuss +54 (6 × 9); nach Schuss 2 (108) `bruch_stufe` steigt | | Bruch nach Schuss Nr. … | |
+| 4 | weiter bis 4 Schüsse | nach Schuss 4 (216) `kuerzung_offen` +1, Unterschenkel + Fuß in `teile_neu` | | ab nach Schuss Nr. … | |
+| 5 | Schrotflinte: 5 Schüsse auf EINEN Oberschenkel (frisches Bein) | nach Schuss 5 (270 ≥ 250) `kuerzung_offen` +1, alle drei Stücke des Beins in `teile_neu` | | ganzes Bein ab nach Schuss Nr. … | |
+| 6 | Sturmgewehr: Dauerfeuer auf einen Unterschenkel | +20 je Treffer; Bruch ab 5, ab bei 10 Treffern (`schuesse` kann bei Dauerfeuer zu niedrig sein) | | ab nach ca. … Schüssen | |
+| 7 | Pistole auf einen Unterarm | Bruch bei Schuss 10 (100 ≥ 70; darunter nichts, weil Schwelle 100), Unterarm + Hand ab bei 14 (140) | | Bruch / ab bei Schuss Nr. … | |
+| 8 | Pistole auf einen Oberarm (frischer Arm) | Bruch bei Schuss 10, ganzer Arm ab bei 18 (180) | | Bruch / ab bei Schuss Nr. … | |
+| 9 | Pistole auf eine Hand (frischer Arm) | Schuss 1–9: nichts (kein Wurf gewonnen, Zähler steigt); Schuss 10 (100 ≥ 80): Hand ab, `kuerzung_offen` +1 | | Hand ab bei Schuss Nr. … (nicht früher!) | |
+| 10 | Pistole auf einen Fuß (frisches Bein) | Fuß ab bei Schuss 10 (100) | | Fuß ab bei Schuss Nr. … (nicht früher!) | |
+| 11 | MG (AdB M350 oder Goodwin LMG 6), kurze Feuerstöße auf einen Unterschenkel | +25 je Treffer; Bruch ab 4 Treffern (100), ab bei 8 (200); **nicht** beim ersten Treffer | | ab nach ca. … Treffern | |
+| 12 | Gegenprobe Nahkampf: Leiche oder NPC mit Schläger/Machete auf Arme und Beine schlagen | `durchgelassen_fremd` steigt; `kuerzung_offen`, `bruch_stufe`, `unter_grenze` steigen dabei **nicht** | | wie in v0.16.2 (Hand/Fuß kann abgehen) | |
+| 13 | Gegenprobe Granate an einer Gruppe | bekannte Zeilen `explosion …` wie v0.16.1; `kuerzung_durchlauf` steigt dabei **nicht** | | Glieder ab wie bisher | |
+| 14 | Gegenprobe Rammen über 60 km/h | bekannte Zeilen `fahrzeug-wurf-glied …` wie v0.16.1; `kuerzung_durchlauf` steigt dabei **nicht** | | Glied ab / Bruch wie bisher | |
+| 15 | Gegenprobe Spielfigur: sich anschießen lassen | `kuerzung_spieler` steigt (wenn der Schütze eine Waffe der Liste hat), `kuerzung_offen` und `bruch_stufe` dabei nicht | | Spielfigur verliert nichts | |
+| 16 | Kopf: Pistole auf den Kopf einer Leiche, Schüsse zählen | `treffer …` mit +10 je Schuss am Kopf-Index (5 oder 6); `schwellen: kopf=100` unverändert | | Kopf ab? bei Schuss Nr. … (v0.16.2 zum Vergleich: 8 Schüsse bis 100) | |
+| 17 | Spiel beenden | letzte `bilanz-treffer: …` (kommt alle 60 s) | | – | |
+
+### Auswerten (kein Abschreiben)
+
+`python D:\gta6-mods\in-arbeit\better-gore\werkzeug\log-auswerten.py D:\VIctory-scripthook\shvi\shvi.log --kein-tsv`
+
+Abschnitt „v0.17.0“: Start-Zeilen, Prüftabelle Ja/Nein, gesetzte Tabellen, Verlauf von `bilanz-treffer`, Treffer gegen
+die Grenzen (welches Stück der Zähler hergibt). Das Log danach nach `messungen\` kopieren (**nie** nach `build\`).
+
+### Befund → Bedeutung → Folge
+
+| Befund im Log / im Spiel | Bedeutung | Folge |
+|---|---|---|
+| `treffer-hoehle: FEHLER …` | Signatur oder Live-Bytes passen nicht; nichts geschrieben, Spiel läuft wie v0.16.2 (nur mit neuen Punkten je Treffer) | FEHLER-Zeile samt gelesener Bytes melden; vor neuem Bau Live-Bytes mit der exe vergleichen |
+| `treffer-tabelle: FEHLER …` oder `N tabellen gesetzt` ≠ 13 | Tabellen-Schreiben unvollständig oder Konflikt mit `[wucht_waffe]` | `treffer-tabelle-zeile`-Zeilen ansehen, ini prüfen |
+| `treffer-tabelle-datei: fehlt …` | Datei liegt nicht neben `better-gore.ini` | Datei hinlegen; bis dahin gelten die eingebauten Werte (gleiche Zahlen) |
+| keine Zeile `treffer-liste:` oder `liste=0` | Liste leer: jede Waffe läuft unverändert durch | `treffer-tabelle`-Zeilen prüfen (Tabellen nicht gesetzt?) |
+| `durchgelassen_fremd` steigt bei Pistole/Gewehr/Schrot, `kuerzung_offen` und `unter_grenze` bleiben 0 | Schlüssel passt nicht: `[E+0x78]`/`[E+0x7C]` sind im Spiel nicht Variante/Waffe wie gelesen | anhalten und melden; Verhalten ist dann wie v0.16.2 mit neuen Punkten |
+| `kuerzung_durchlauf` bleibt 0 bei Kugel-Treffern auf Glieder | Höhle wird nicht erreicht (anderer Zweig) | anhalten, Prämisse prüfen (Sammelpunkt), nichts nachschieben |
+| `plus` je Schuss ≠ erwartet (Pistole 10, Sturmgewehr 20, Schrot 54, MG 25) | Tabelle nicht gesetzt oder andere Ereigniszahl je Schuss | `treffer-tabelle-zeile` der Waffe ansehen; bei Schrot `schrot_ereignisse_je_schuss` in der ini anpassen |
+| `kuerzung_offen` steigt, `teile_neu` zeigt das Stück, Kevin sieht es ab | Soll erreicht | Zahlen in `treffer-tabelle.ini` nach Geschmack ändern |
+| `kuerzung_offen` steigt, aber kein Rücksetzer und Kevin sieht nichts | Das Spiel nimmt das Stück später nicht an (Sperre hinter der Kürzung) | anhalten; Lesung des Wegs hinter 0x1426D8BD9 nötig |
+| `bruch_stufe` steigt, Kevin sieht keinen Bruch | Bruch-Stück wird bei Kugeln nicht angezeigt (offener Punkt der Lesung) | `treffer_bruch_stufe=0`; Abriss bleibt |
+| nach einem Bruch geht das Glied bei der Grenze nicht mehr ab | Bruch sperrt den Abriss | `treffer_bruch_stufe=0` und melden |
+| Hand/Fuß geht bei einer Waffe der Liste vor der Grenze ab | Abriss kommt über einen anderen Weg als die Kürzung …924F | Waffe und Zeile melden |
+| falsches Glied reagiert (Kevin trifft links, rechts geht ab) | Zähler-Index und Stück meinen nicht dasselbe Glied (offener Punkt) | melden; Höhle müsste den gestiegenen Zähler statt des Stücks nehmen |
+| Kevin will Bruch an Hand/Fuß/Arm schon unter 100 Punkten | geht mit Schwelle 100 bei Chance-0-Waffen nicht | Kevin entscheidet: `treffer_schwelle=auto` (Preis s. u.) oder Grenzen in der ini auf ≥ 100 legen |
+| MG trennt beim ersten Treffer ganze Stücke ab | Tabelle 0335A6FD nicht gesetzt (Zeile `… gruppe=mg …` fehlt) | ini prüfen (`mg = 25`) |
+| Nahkampf anders als in v0.16.2 | Höhle lässt ihn nicht durch (`durchgelassen_fremd` steigt nicht) | `treffer_tabelle=0` und melden |
+| Kopf braucht bei der Pistole 10 statt 8 Treffer | bekannte Folge der Punkte je Treffer (gilt je Tabelle, nicht je Körperteil) | Kevin entscheidet: so lassen, `pistole`-Wert ändern oder vierte Höhle beauftragen |
+| `kuerzung_spieler` > 0 und Spielfigur verliert trotzdem etwas | Ausnahme greift nicht | `treffer_tabelle=0` und melden |
+| Granate oder Rammen anders als in v0.16.1 | unsere Höhle stört die anderen (Reihenfolge) | `treffer_tabelle=0`, Start-Zeilen der drei Höhlen melden |
+
+### Preis und Rückweg (v0.17.0)
+
+| Schalter | Was | Preis | Rückweg |
+|---|---|---|---|
+| `treffer_tabelle=1` | Punkte je Treffer aus `treffer-tabelle.ini` + Höhle an 0x1426D8BD1, nur für Schusswaffen mit gesetzter Tabelle | bei diesen Waffen gehen Hand/Fuß nicht mehr per Zufall beim ersten Treffer ab; alle Waffen zählen in denselben Zähler je Glied; der Kopf-Zähler steigt mit den neuen Punkten (Pistole 10 statt 8 Treffer bis 100) | `treffer_tabelle=0` = exakt wie v0.16.2 (keine Höhle, Tabellen im Original) |
+| `treffer_bruch_stufe=1` | offener Bruch ab `bruch_bei` × Grenze | Bruch wird bei jedem weiteren Treffer neu gesetzt; Anzeige bei Kugeln ist ungetestet | `treffer_bruch_stufe=0` = unter der Grenze passiert nichts |
+| `treffer_schwelle=0` (Standard) | Glieder-Schwelle des Spiels bleibt 100 | Stufen unter 100 Punkten fallen bei Chance-0-Waffen auf 100 (Hand ab bei 100 statt 80; kein Bruch an Hand/Fuß; Bruch Unterarm/Oberarm bei 100) | – |
+| `treffer_schwelle=auto` | Schwelle 100 → kleinste Grenze (40), nach dem Wächter des Spiels | gilt auch für Rumpf-Zähler, Nahkampf und alle anderen Waffen; ein sicherer Wurf an Rumpf oder Glied kann früher den Kopf-Weg des Spiels auslösen (Block 0x1426D89D2, Bedingung `[rsp+0x54]` offen) | `treffer_schwelle=0`; beim Entladen stellt der Mod den alten Wert zurück |
+| `mg = 25` (treffer-tabelle.ini) | MGs als normale Kugelwaffe, Tabelle ohne Explosions-Faktor/-Reichweite/-Chance | MG trennt nicht mehr sofort ab; über 5 m nur noch 13 Punkte und Chance 0,3 wie im Spiel | `mg = unveraendert` = wie v0.16.2 (800 Punkte, Höhle lässt MG durch) |
+| `treffer-tabelle.ini` | Grenzen je Körperteil, Wucht je Waffengruppe, `bruch_bei`, `schrot_ereignisse_je_schuss` | Lesefehler → ganze Datei verworfen, eingebaute Werte gelten (Zeile im Log) | Datei löschen oder Original aus `releases\v0.17.0\` zurücklegen |
+| ganze Version | – | – | `installieren.ps1 … -Version 0.16.2` (oder 0.16.1); beim Entladen stellt v0.17.0 Höhle, Tabellen und Schwelle selbst zurück |
+
+## Messplan v0.16.2 (Mess-Version, nur Lesen + Log) – offen
+
+- Soll: Kevin spielt normal; das Log beweist je Schritt, was die Zähler, die Leiche und die Brocken tun.
+- v0.16.2 ändert am Spiel nichts gegenüber v0.16.1 (gleiche Patches und Höhlen). Einzige Nebenwirkung:
+  `messung_brocken=1` lässt ScriptHook in den 15 s nach einem Abriss Skript-Verweise für die Gegenstände der Welt anlegen
+  (anders ist die Liste nicht zu bekommen); die Speicher-Suche (a) läuft 20 s nach Start und 5 s nach dem ersten Abriss in
+  kleinen Häppchen (8 MB je Bild). Ruckelt es dabei spürbar: `messung_brocken=0`, Rest bleibt.
+- Nicht im Spiel getestet. Erster Blick nach dem Start: keine Zeile mit `FEHLER`, dazu `schwellen:`, `treffer-messung: an`,
+  `liegen-messung: an`, `brocken-messung: an`.
+
+### Installieren v0.16.2 (macht der Leiter, Spiel beendet)
+
+`D:\gta6-mods\vorlagen\installieren.ps1 -Mod D:\gta6-mods\in-arbeit\better-gore -Version 0.16.2 -Grund "v0.16.2 Mess-Version (Tabellen, Schwellen, Treffer, Liegen, Brocken)"`
+
+Der Installer kopiert nur die `.asi`. Die ini von Hand (vorher sichern): `releases\v0.16.2\better-gore.ini` ist die
+eingespielte ini vom 15.12.2026 mit genau diesen Änderungen:
+
+| Zeile | jetzt | für die Messung | Grund |
+|---|---|---|---|
+| `tabellen_log` | `0` | **`1`** | Messung 1 (einmal beim Start, ca. 2 Zeilen je Waffe) |
+| `messung_glieder` | `0` | `0` (bleibt) | Messung 3 liest die Zähler selbst; `1` brächte nur die alten `glieder`-Zeilen dazu |
+| `messung_treffer` | fehlt | **`messung_treffer=1`** ergänzen | Messung 3 (fehlt die Zeile, gilt 1 ohnehin) |
+| `messung_liegen` | fehlt | **`messung_liegen=1`** ergänzen | Messung 4 (fehlt die Zeile, gilt 1 ohnehin) |
+| `messung_liegen_objekte` | fehlt | **`messung_liegen_objekte=0`** ergänzen | Gegenstände in 5 m je Sekunde; aus wegen der Skript-Verweise |
+| `messung_brocken` | fehlt | **`messung_brocken=1`** ergänzen | Messung 6 (fehlt die Zeile, gilt 1 ohnehin) |
+
+### Ablauf (Kevin spielt normal, Reihenfolge egal; zu jedem Schritt die Uhrzeit merken)
+
+| Nr | Schritt (Kevin spielt normal) | Erwartete Log-Zeile | Gefunden | Kevin gesehen | Ja/Nein |
+|---|---|---|---|---|---|
+| 0 | Spiel starten, Spielstand laden | `schwellen: kopf=… glieder=…`, `waffe-kv …` (je Waffe), `tabelle-kv …`, `brocken-fx-suche lauf=1 fertig`, ggf. `brocken-fx lauf=1 … min=… max=…` | | – | |
+| 1 | Pistole: 5 Schüsse auf EIN Bein einer Leiche | 5 Fenster `treffer nr=… waffe=<Pistole> … tot=1 … plus=…` mit Zuwachs bei Index 2 oder 3 | | Bein ab nach Schuss Nr. … | |
+| 2 | Schrotflinte: 4 Schüsse auf EINEN Unterschenkel | `treffer … waffe=<Schrot> … plus=…` (ein Schuss = eine Erhöhung mit Summe), bei Abriss `teile_neu=0x…` + `liegen-start` + `brocken-start` | | ab nach Schuss Nr. … | |
+| 3 | Pistole: 3 Schüsse auf den Kopf | `treffer … plus=…` mit Zuwachs bei Index 5/6 oder `diff=0,0,0,0,0,0,0` gar nicht (dann `ped=keiner`) | | Kopf ab? | |
+| 4 | Schrotflinte: 1 Schuss auf den Kopf | wie 3 | | Kopf ab? | |
+| 5 | Ein Gewehr: einige Schüsse auf ein Glied | `treffer … waffe=<Gewehr> …` | | | |
+| 6 | Eine MP: einige Schüsse auf ein Glied | `treffer … waffe=<MP> …` (`schuesse` kann bei Dauerfeuer zu niedrig sein) | | | |
+| 7 | Hand oder Fuß mit der Schrotflinte abtrennen, 2 Minuten daneben stehen bleiben | `liegen-start nr=…`, jede Sekunde `liegen nr=…`, am Ende `liegen-ende … dauer_s=… grund=…`; `brocken-start`, `brocken-neu …`, `brocken … lebte_ms=… ablauf_gesetzt_ms=…` | | Glied weg bei Sekunde …; Brocken weg bei Sekunde …; Knochen am Stumpf weg bei Sekunde …; Leiche weg bei Sekunde … | |
+| 8 | Arm oder Bein mit einer Granate abtrennen, 2 Minuten daneben stehen bleiben | wie 7 (dazu die bekannten Zeilen `explosion …`) | | wie 7 | |
+| 9 | Spiel beenden | `bilanz: … treffer(…) liegen(…) schwellen(…)`, `bilanz-brocken: …` (Bilanz kommt alle 60 s) | | – | |
+
+### Auswerten (kein Abschreiben)
+
+`python D:\gta6-mods\in-arbeit\better-gore\werkzeug\log-auswerten.py D:\VIctory-scripthook\shvi\shvi.log`
+
+Zählt die Zeilen je Art (Spalte „Gefunden“), schreibt `waffenliste.tsv` neu (Messung 1) und druckt die Tabellen für
+Schwellen, Treffer, Liegen und Brocken. `--kein-tsv` lässt die Waffenliste in Ruhe, `--ab hh:mm` nimmt nur einen
+Ausschnitt, `--alle-liegen` zeigt jede Sekunden-Zeile.
+
+### Lesehilfe
+
+- Treffer: `bewegt=0` bei einer Waffe → ihre Kugeln bewegen die Zähler nicht (Frage aus recherche-treffer.md).
+  `plus` geteilt durch den Zuwachs der Tabelle = Ereignisse je Schuss.
+- Liegen: `grund=ped_weg` im Moment von Kevins „weg“ → das Stück hängt an der Leiche; Ped und Eintrag bleiben, Kevin
+  sieht es trotzdem verschwinden → Partikel oder eigener Gegenstand (dann Messung 6); `grund=eintrag_weg` → der
+  Rücksetzer lief.
+- Brocken: `brocken … schon_da=0 baustein=ok grund=weg` mit `ablauf_gesetzt_ms` ≈ `lebte_ms` (2000–3000) → die Brocken
+  sind Gegenstände mit Ablaufzeit (Kandidat 0 belegt). `neu=0` in jedem Fenster, obwohl Kevin Brocken sieht → keine
+  Gegenstände der Welt.
 
 ## Wie es funktioniert
 Siehe Kopf von `src/better_gore.cpp` und `recherche-sperre.md`. Ein einziger 4-Byte-Wert (`cmp eax, 10000` in 0x1433AB0B0)

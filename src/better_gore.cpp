@@ -111,6 +111,39 @@
 //   (4) measurement: "teile-neu" also for the first bits of a ped whose mask was not readable before, keeper bones
 //       before/after in that line, the cave's counters in "bilanz-fahrzeug".
 //   See "whole limb on the vehicle roll" below. [eigene Loesung]
+//   v0.16.2 (15.12.2026, MEASURING BUILD for v0.17 "hit counts per weapon" and "pieces stay"): no new change to the
+//   game's code and no write into new game data - only reads and log lines; every patch and cave above is untouched.
+//   What is read comes from recherche-treffer.md ("Schritt 0"):
+//   (1) table dump (ini tabellen_log): per weapon variant one key=value line "waffe-kv" with the flag byte
+//       [[W+0x30]+0x10]+0x16E (bits 0x08 / 0x10 / 0x20 / 0x40), group, damage type, gore table, GD+0xC, the head chance
+//       GD+0x10 and the stages (limit / chance / gain, now and original); per table one line "tabelle-kv".
+//   (2) line "schwellen": the two int32 limits the counters are compared with (head 0x1477B1670, limbs 0x1477B1678)
+//       and their guards (+4); a line "schwellen-wechsel" when they change (the game sets them at the first hit).
+//   (3) hit lab (ini messung_treffer): per shot of the player the 7 limb counters of the peds / corpses within 30 m,
+//       before (value of the 100-ms scan of the limb lab, an earlier frame) and sampled every frame for 300 ms after
+//       the last shot: line "treffer" with the difference per index and the number of separate rises.
+//   See "limit watch" and "hit lab" below. [eigene Loesung] from blocks that ran in the game already.
+//   v0.17 (Kevin 15.12.2026 after the two measuring runs: pistol +14 per hit, rifle +20, shotgun +120 per shot = 6 events
+//   x 20, game limit 100; a leg shot to more than 2000 points stayed on, only the hit on the foot took the foot. Wish:
+//   every gun takes limbs off after a number of hits per body part, numbers in treffer-tabelle.ini). 17. Lesung
+//   (recherche-treffer.md): the counter never decided what comes off - the weapon-class cut 0x1426D8BAE keeps only hand /
+//   foot for every weapon that is not blast-class. ini treffer_tabelle=1 (0 = everything exactly as v0.16.2):
+//   (1) the gain of the gun tables named in treffer-tabelle.ini becomes Kevin's "Wucht" (shotguns: per shot, divided by
+//       the measured 6 events), further distance stages keep the game's ratio - same write path as gore_explosion;
+//   (2) a third cave at 0x1426D8BD1, where all cuts join: per limb with a piece in the mask it compares the limb's
+//       counter with the limit of the hit body part: reached -> hit piece and everything further out come off (their
+//       bits are set in the cut mask), half reached (bruch_bei) -> the limb's fracture piece instead, below -> nothing;
+//       never for blast-class weapons, the vehicle roll or the player's own ped, and ONLY for a weapon variant whose
+//       gore table the plugin really set (list in the cave page, key = variant hash << 32 | weapon hash, the two
+//       values the game itself looks the variant up with at 0x1426D871E). Every other weapon - melee, tables we do
+//       not set, unknown ones - passes the cave untouched: the game's cut and behaviour as in v0.16.2;
+//   (3) optional, OFF by default (ini treffer_schwelle=auto): the game's limb limit (int32 0x1477B1678, 100) is
+//       lowered to the smallest limit of the table. Off because the same int32 decides for the torso counter and for
+//       every weapon (also the ones the cave lets pass) whether the roll is sure, and "sure" opens the game's branch
+//       0x1426D89D2 that can put piece 0 (the head way 0x1426E0180) into the mask on a limb or torso hit.
+//   The head's own limit (0x1477B1670) is never touched. What does change for the head: the gain of a table counts for
+//   every body part, so a set table reaches the head limit after another number of hits (CHANGELOG, "Kopf").
+//   See "hit counts per weapon and body part" and "limb limit for the hit table" below. [eigene Loesung]
 //   Safety: the code is found by a byte signature that must match exactly once in the game's code, and the old value
 //   must read 10000; otherwise the mod changes nothing and says so in the log. Any mix of old/new bytes is a valid
 //   `cmp eax, imm32` (same length), so a thread running the instruction during the write cannot crash.
@@ -179,6 +212,78 @@
 //     ped of the decision: [rsp+0x58] (0x1426D7FAE, one writer; the game reloads r13 from it at 0x1426D8CD9 and reads
 //         the id at +0x9C) = shvi entity_ptr - the player's own ped is skipped like in the v0.14 cave
 //     speed: GET_VEHICLE_PED_IS_USING + GET_ENTITY_SPEED, highest value of the last 2 s - the vehicle lab (v0.11)
+//   Measuring build v0.16.2 (read only), blocks:
+//     flag byte [[W+0x30]+0x10]+0x16E                              - game readers 0x14150B430 (& 0x08), 0x1432EEB20
+//         (& 0x20), 0x1426E03E0 (& 0x40, printed since v0.14 as glied_ansatz), 0x141670830 (& 0x10); recherche-treffer.md
+//     head chance = float [[W+0x68]+0x10]+0x10                     - game reader 0x1432EEB00 (read again 15.12.2026)
+//     limits: lea rcx,[0x1477B1670] ; lea rdx,[0x1477B1678]        - 0x1426D87B5 / 0x1426D87BC (recherche-treffer.md
+//         "Frage 1"); signature starts at 0x1426D87B2, behind the two gs: instructions of the one-time init, 1 hit
+//         in the exe (counted by script 15.12.2026); guards 0x1477B1674 / 0x1477B167C
+//     hit lab: counters C+0x118.., LimbBlock, the 100-ms scan      - limb lab v0.6 (in game 10.12.2026)
+//         IS_PED_SHOOTING edge + IS_PLAYER_FREE_AIMING_AT_ENTITY   - OnShot (v0.2, in game)
+//         window per event, sampled while open                     - blast tracker v0.13 (in game)
+//   Hit counts v0.17 (ini treffer_tabelle / treffer_bruch_stufe / treffer_schwelle) [eigene Loesung], blocks:
+//     gain per table: Keep(stage+8) in ApplyGoreFactors            - v0.5 gore_explosion (in game since 10.12.2026)
+//     numbers: treffer-tabelle.ini / treffer-tabelle.md            - Kevin's table of 15.12.2026; game values from the
+//         v0.16.2 logs (tabelle-kv); 6 events per shotgun shot: log lauf2 15.12.2026 (+120 = 6 x 20 in one rise)
+//     cave: memory within +-2 GB, jmp rel32 + NOPs, threads stopped while writing, restore on unload, player pointer in
+//         the cave page, counters with lock inc                    - the caves of v0.14 / v0.16.1 (in game)
+//     site 0x1426D8BD1 `lea rcx,[rsp+0xE0]` (8 bytes), free registers, signature, order against kSigRollCave /
+//         kSigBlastAttach                                           - recherche-treffer.md "Frage 3" + "17. Lesung"
+//     live bytes of the site = the file                             - kSigRollCave matched in the running game (it holds
+//         these 8 bytes; shvi.log 14.12.2026 and both logs of 15.12.2026); read and logged again before the write
+//     cut mask in rdx: cmp rdx,0xFFFFFFFFFFFF924F                   - 0x1426D8BB3 (the game's own constant)
+//     impact weapons CEF2385B / 2335D2E1 / 4C9EF866 at [[rsp+0x48]+0x7C] - the v0.16.1 cave (game test 0x1426E0055)
+//     weapon variant of the hit: [E+0x78] variant hash, [E+0x7C] weapon hash - the game's own lookup 0x1426D871E ->
+//         0x1452F7100 (weapon store entry of edx, then the variant whose +0x20 equals ecx, 0x140540CA0; ecx 0 or not
+//         found = the first variant). The plugin walks the same store (x+0x110 list, x+0x118 count, w+0x20) since v0.5.
+//         The list scan in the cave (count, cmp, add, dec, jmp) is [eigene Loesung]: plain compare loop, at most 240
+//         entries, checked like the rest of the cave (capstone + run against a model).
+//     ped [rsp+0x58], piece mask [rsp+0x140]                        - the v0.16.1 cave (in game)
+//     counters dword [C+0x118+4*i], C = [rsp+0xD0]                  - the game's own add at 0x1426D8750-0x1426D8761;
+//         limb lab v0.6 / hit lab v0.16.2 read the same counters (in game)
+//     limb of a piece: 0x38 / 0x1C0 / 0xE00 / 0x7000 -> index 0..3   - the game's counter reset 0x1426D8CFB-0x1426D8D32
+//     hand-foot / middle / next to the body = bit 0 / 1 / 2 of each  - 12. Lesung (0x1426D8D8A-0x1426D9733), in game v0.14
+//     pieces into the mask: or [R+0x60],bits                        - the game's 0x141B77B50, inline as in the v0.14 cave
+//     fracture piece 0xF + 2*i / 0x10 + 2*i                         - the game's mode 1 (0x141A99A80, table in
+//         recherche-treffer.md "Frage 4"), what its vehicle roll sets (0x1426D8506); bits >= 15 pass every cut
+//     limb limit int32 0x1477B1678: one reader, one writer (one-time init with a guard) - 17. Lesung; address from
+//         kSigThreshold (v0.16.2, matched in game 15.12.2026); write = WriteInt as for the tables
+//     NOT assumed / open: that the hit part and the counter index always mean the same limb for bullets; what a
+//         fracture piece looks like when set by a bullet; whether a tear still works after a fracture (one log case
+//         says the fracture locks nothing) - the test plan in STAND.md asks exactly these.
+//   Strength keys v0.18 (ini staerke_tasten / taste_staerker / taste_schwaecher) [eigene Loesung], blocks:
+//     level x force, tables written again: ApplyGoreFactors + Keep  - the very write path of v0.5 / v0.17 (in game); the
+//         original of every value stays the game's (Scaled.original is set once), no new address, no cave
+//     keys: api->keyboard_register, callback on the window thread, - Ultimate Trainer plugin_main.cpp:22, 48 and
+//         edge = down that was not down, drained in the script       input.cpp:362-367, 493-515 (in game, F4 / F11)
+//     only with the game window in front                            - Ultimate Trainer input.cpp:319-325 (ForegroundIsGame)
+//     drawing: ui::DrawCmd Rect / Text -> ui::Submit(EngineBackend) - Ultimate Trainer menu.cpp:176-198, 1066 (in game);
+//         = UI_DRAW_RECT / UI_DRAW_TEXT, SDK sdk/include/shvi/vi_ui.hpp:37-45; text height 0.06, Mid(): menu.cpp:172, 200
+//     aspect ratio: _GET_ASPECT_RATIO with native_exists            - Ultimate Trainer menu.cpp:1023-1031
+//     weapon in hand: GET_CURRENT_PED_WEAPON (CurrentWeapon)        - this mod since v0.1 (OnShot)
+//     F2 / F3 as defaults: free in the trainer (F4, F11), in the emulator (F5-F10: mnk.rs:2952-2966,
+//         gameinput.rs:440, 456, 481-482) and in Kevin's bindings.ini - read 15.12.2026, see STAND.md
+//     level file <game>\shvi\better-gore-staerke.txt, the box layout, the level steps - [eigene Loesung]
+//   v0.21 (15.12.2026), read with capstone on the exe:
+//     carry fix (ini leiche_tragen_trotz_glied): recherche-hochheben.md "Lesung 15.12. (3)" - 0x140D0DA94
+//         `test qword [entry+0x28], 0xFFFFFFFFFFFFEDB7` (= ~0x1248) -> refusal 0x4C; only the imm32 at 0x140D0DA98 changes.
+//   v0.22 (15.12.2026), read with capstone on the exe, recherche-brocken.md "Lesung 15.12. (4)":
+//     particle start cave (ini messung_partikel_start / brocken_partikel_code): 0x144ADA46A `vmovss [rsi+0x98],xmm13`
+//         = reciprocal of the life span of a new particle (proposal A2); rbx = emitter instance, [rbx+0x90] = particle
+//         rule, [R+0x411] == 1 = drawn as a model. Cave technique = the caves since v0.14 (all in game).
+//   v0.23 (15.12.2026), read with capstone on the exe, recherche-einschuss.md ("v0.23.0"):
+//     impact lab (ini messung_einschuss, read only): effect / emitter pools, particle buffers, effect history and the
+//         list of particle infos - addresses and layout at "impact lab (v0.23" below.
+//     every hit shows its effect (ini einschuss_jeder_treffer): 0x141325143 `jne 0x141325296` (6 bytes) -> 6 x nop,
+//         proposal F2; see "every hit shows its effect" below.
+//   v0.24 (15.12.2026): clean-up, no new function. Removed because they did nothing in the game or only measured
+//     questions that are answered: the rest lab and the chunk lab of v0.16.2 (messung_liegen, messung_liegen_objekte,
+//     messung_brocken), the carry lab and the carry reason caves (messung_hochheben, messung_hochheben_grund), the
+//     two ways at the particle objects (brocken_bleiben_s, brocken_bleiben_code) and the life curve walk
+//     (messung_partikel_leben, brocken_partikel_daten / _regeln / _geteilt). What they found is in CHANGELOG.md
+//     0.16.2-0.22.0 and recherche-*.md; the code is in the git history and in releases\v0.23.0. Old ini files may
+//     still hold these keys: the reader ignores every line it does not know.
 //   Impact lab v0.13 (read only):
 //     gore keeper V = [0x14AB56D88], entries [V+0x10], count u16 [V+0x18], 0x38 bytes each: +0 ped pointer, +0xC bone
 //         count (u32), +0x10 bone list, +0x28 part mask (u64)       - recherche-aufprall-anzeige.md (11. Lesung): read
@@ -201,13 +306,18 @@
 // of a corpse never changes; GET_PED_BONE_COORDS(31086) is not the head in VI.
 //
 // Off switch: delete better_gore.asi, or put "enabled=0" into <game>\shvi\better-gore.ini.
+// v0.17 alone off: treffer_tabelle=0 (no cave, no table value of the hit table, limb limit untouched).
 #include <shvi/natives_full.hpp>
 #include <shvi/platform.h>
 #include <shvi/shvi.hpp>
+#include <shvi/ui.hpp>
+#include <shvi/vi_ui.hpp>
 
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -218,7 +328,11 @@
 #include <cwchar>
 #include <fstream>
 #include <initializer_list>
+#include <istream>
+#include <sstream>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #ifndef MOD_VERSION
@@ -245,7 +359,7 @@ struct Settings {
     bool carLab = true;         // messung_fahrzeug: one line per impact tear / death with speed + state (needs log=1)
     int carWhole = 0;           // fahrzeug_ganzes_glied: 2 = immer (1.0), 1 = halb (0.5), 0 = game original (0.2) (v0.12; default 0 since v0.15)
     float bulletFactor = 1.0f;  // gore_kugeln: gore counter gain of all other guns (1 = game original)
-    bool dumpTables = true;     // tabellen_log: write every gore table into the log once
+    bool dumpTables = false;    // tabellen_log: write every gore table into the log once (default off since v0.17)
     bool openTopBoom = true;    // obergrenze_offen_explosion: top stage of explosion tables has no damage limit
     bool openTopGun = false;    // obergrenze_offen_kugeln: same for gun tables
     bool blastLimbs = true;     // explosion_glieder: blasts that miss the body hit an arm/leg instead of the body root
@@ -258,6 +372,22 @@ struct Settings {
     bool blastLab = true;       // messung_explosion: one line per blast and ped nearby (v0.13, needs log=1)
     int rollLimb = 2;           // fahrzeug_wurf_glied: 0 = game original, 1 = always the whole limb, 2 = halb (every second event stays a fracture) (v0.16)
     int rollKmh = 60;           // fahrzeug_abriss_ab_kmh: the cave acts only above this player-vehicle speed, 0 = no limit (v0.16)
+    bool hitLab = true;         // messung_treffer: limb counters per shot of the player (v0.16.2 measuring build, needs log=1)
+    bool hitTable = true;       // treffer_tabelle: hit counts per weapon and body part (v0.17): table gains + cave + limb limit
+    bool hitBreak = true;       // treffer_bruch_stufe: fracture at bruch_bei * limit (0 = nothing below the limit)
+    bool hitThreshold = false;  // treffer_schwelle: 0 = leave the game's limb limit alone (default), auto = lower it to the smallest limit
+    bool headThreshold = true;  // kopf_schwelle (v0.17.1): lower the game's head limit to [grenzen] kopf of treffer-tabelle.ini
+    bool strKeys = true;        // staerke_tasten (v0.18): global strength level by two F keys + the box on screen
+    int keyUp = 0x72;           // taste_staerker: virtual key, F3 (0 = off)
+    int keyDown = 0x71;         // taste_schwaecher: virtual key, F2 (0 = off)
+    bool keyError = false;      // a taste_ line that is neither F1..F12 nor 0 / empty
+    int lifeSec = 30;           // brocken_partikel_s: target in seconds of the particle start cave (v0.22), 0 = game original; default 30 since v0.22
+    bool lifeCode = true;       // brocken_partikel_code (v0.22): the cave at 0x144ADA46A limits the reciprocal of the life span of new model particles
+    bool lifeOnlyObj = false;   // brocken_partikel_nur_gameobject (v0.22): 1 = the cave limits only rules that carry ptxu_GameObject (kind bit 26)
+    bool startLab = false;      // messung_partikel_start (v0.22): lines partikel-start from the counters of that cave (needs log=1; default off since v0.24)
+    bool impactLab = false;     // messung_einschuss (v0.23): effect pools, effect history, particle infos once a second (read only, needs log=1; default off since v0.24)
+    bool impactAll = true;      // einschuss_jeder_treffer (v0.23): the history check no longer refuses a weapon impact effect (6 bytes at 0x141325143)
+    int carryFix = 1;           // leiche_tragen_trotz_glied (v0.21): 1 = no missing piece refuses, 2 = forearm / calf allowed, 0 = game original
 };
 Settings g_set;
 
@@ -272,6 +402,17 @@ void Log(const char* fmt, ...) {
     char line[920];
     std::snprintf(line, sizeof(line), "better-gore: %s", body);
     a->log(line);
+}
+
+// "F1".."F12" -> VK_F1 (0x70).. (Windows virtual keys; the same table as the emulator's mnk.rs:761-772), "" or "0" = off.
+int ParseFKey(std::string v, bool* error) {
+    while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r')) v.pop_back();
+    while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(v.begin());
+    if (v.empty() || v == "0") return 0;
+    const int n = (v[0] == 'F' || v[0] == 'f') ? std::atoi(v.c_str() + 1) : 0;
+    if (n >= 1 && n <= 12 && v.size() == (n >= 10 ? 3u : 2u)) return 0x6F + n;
+    *error = true;
+    return 0;
 }
 
 void ReadIni(const std::string& path) {
@@ -317,14 +458,14 @@ void ReadIni(const std::string& path) {
              "fahrzeug_ganzes_glied=0\n"
              "# messung_fahrzeug=1: Fahrzeug-Messung ins shvi.log (braucht log=1): je Tod, je vorbereitetem Aufprall-Abriss,\n"
              "# je Quetsch-Kontakt (Rad auf dem Koerperteil: Wert, Bruch-Merker) und je neu fehlendem Stueck eine Zeile (v0.15)\n"
-             "messung_fahrzeug=1\n"
+             "messung_fahrzeug=0\n"
              "gore_kugeln=1\n"
              "# Obergrenze: Jede Gore-Stufe gilt nur bis zu einem Schaden. Ist ein Treffer staerker als die hoechste Stufe,\n"
              "# gibt das Spiel GAR KEIN Gore (Granate direkt am Koerper!). 1 = hoechste Stufe gilt auch fuer staerkere Treffer.\n"
              "obergrenze_offen_explosion=1\n"
              "obergrenze_offen_kugeln=0\n"
              "# tabellen_log=1: alle Gore-Tabellen aller Waffen einmal beim Start ins shvi.log schreiben\n"
-             "tabellen_log=1\n"
+             "tabellen_log=0\n"
              "# explosion_glieder=1: Explosionen treffen Arme/Beine statt nur die Koerpermitte (die kann nicht abgehen).\n"
              "# 0 = wie im Originalspiel\n"
              "explosion_glieder=1\n"
@@ -346,9 +487,88 @@ void ReadIni(const std::string& path) {
              "# streicht das Spiel sie fuer Explosions-Waffen ohne Sonder-Kennzeichen. 0 = wie im Original\n"
              "explosion_ansatz=1\n"
              "# messung_explosion=1: je Explosion und je NPC/Leiche im Umkreis von 12 m eine Zeile ins shvi.log (braucht log=1)\n"
-             "messung_explosion=1\n"
+             "messung_explosion=0\n"
              "# messung_glieder=1: Glied-Zaehler der NPCs im Umkreis ins shvi.log (Labor, braucht log=1)\n"
-             "messung_glieder=0\n";
+             "messung_glieder=0\n"
+             "# Messungen aus v0.16.2 (aendern nichts am Spiel, brauchen log=1):\n"
+             "# messung_treffer=1: je Schuss der Spielfigur die 7 Glied-Zaehler der NPCs/Leichen im Umkreis von 30 m\n"
+             "# vorher/nachher (Zeile treffer ...)\n"
+             "messung_treffer=0\n"
+             "# ---- v0.17: Trefferzahl je Waffe und Koerperteil ----\n"
+             "# treffer_tabelle=1: jede Schusswaffe trennt Glieder nach einer Trefferzahl je Koerperteil ab. Die Zahlen stehen\n"
+             "# in treffer-tabelle.ini (gleicher Ordner wie diese Datei; fehlt sie, gelten die eingebauten Standardwerte).\n"
+             "# Was: (1) Punkte je Treffer (Wucht) je Gore-Tabelle, (2) eine Code-Hoehle, die je Glied Zaehler gegen Grenze\n"
+             "# prueft: Grenze erreicht = getroffenes Stueck und alles darunter ab, halbe Grenze = offener Bruch, darunter\n"
+             "# nichts. Nur fuer Schusswaffen, deren Tabelle in treffer-tabelle.ini einen Wert hat. Nahkampf, Explosionen,\n"
+             "# Rammen, alle anderen Waffen und die eigene Spielfigur laufen unveraendert durch (wie v0.16.2).\n"
+             "# Preis: bei diesen Schusswaffen gehen Hand und Fuss nicht mehr per Zufall beim ersten Treffer ab; alle Waffen\n"
+             "# zaehlen in denselben Zaehler je Glied; die Punkte je Treffer gelten fuer jedes Koerperteil, also braucht auch\n"
+             "# der Kopf eine andere Trefferzahl bis zu seiner Schwelle 100 (9-mm-Pistole 10 statt 8, Schrot 2 statt 1).\n"
+             "# Rueckweg: treffer_tabelle=0 = alles wie v0.16.2 (keine Hoehle, Tabellen und Schwelle wie im Original).\n"
+             "treffer_tabelle=1\n"
+             "# treffer_bruch_stufe=1: ab bruch_bei x Grenze (treffer-tabelle.ini, Standard die Haelfte) bekommt das Glied einen\n"
+             "# offenen Bruch. Preis: der Bruch wird bei jedem weiteren Treffer neu gesetzt, bis das Glied ab ist.\n"
+             "# Rueckweg: 0 = unter der Grenze passiert nichts.\n"
+             "treffer_bruch_stufe=1\n"
+             "# treffer_schwelle=0 (Standard): die Glieder-Schwelle des Spiels (100 Punkte, ab da gilt ein Treffer sicher)\n"
+             "# bleibt. Folge: bei Waffen ohne Zufalls-Chance (Pistolen, MPs, Gewehre) beginnt alles erst bei 100 Punkten -\n"
+             "# Stufen darunter (Bruch an Hand, Arm, Fuss; Hand ab bei 80) kommen dann bei 100.\n"
+             "# treffer_schwelle=auto: senkt die Schwelle auf die kleinste Grenze der Tabelle (40). Preis: sie gilt auch fuer\n"
+             "# den Rumpf-Zaehler und fuer Nahkampf und alle anderen Waffen; ein sicherer Treffer an Rumpf oder Glied kann\n"
+             "# dann frueher den Kopf-Weg des Spiels ausloesen. Deshalb aus. Beim Entladen zurueck auf den alten Wert.\n"
+             "treffer_schwelle=0\n"
+             "# kopf_schwelle=1 (v0.17.1): senkt die Kopf-Schwelle des Spiels (100 Punkte) auf den Wert [grenzen] kopf der\n"
+             "# treffer-tabelle.ini. Kopftreffer bis Kopf weg = kopf / Punkte je Treffer, aufgerundet (Sturmgewehr 1, Pistole 2).\n"
+             "# Preis: gilt fuer alle Waffen und alle Figuren (auch die Spielfigur), die in den Kopf-Zaehler zaehlen.\n"
+             "# Rueckweg: 0 = Kopf-Schwelle bleibt 100. Beim Entladen zurueck auf den alten Wert.\n"
+             "kopf_schwelle=1\n"
+             "# staerke_tasten=1 (v0.18): zwei Tasten stellen im laufenden Spiel die Gore-Staerke aller Schusswaffen in Stufen:\n"
+             "# 25 / 50 / 75 / 100 / 150 / 200 / 300 / 400 Prozent der Wucht aus treffer-tabelle.ini (100 = wie dort).\n"
+             "# Erster Druck zeigt nur die Anzeige (oben rechts, 6 Sekunden): Schuesse je Waffen-Gruppe und Koerperteil.\n"
+             "# Weitere Druecke, solange sie sichtbar ist, aendern die Stufe. Die Stufe steht in better-gore-staerke.txt\n"
+             "# (gleicher Ordner) und gilt nach dem Neustart weiter. Grenzen und Schwellen bleiben, Explosiv und Nahkampf auch.\n"
+             "# Preis: je Tastendruck ein Lauf ueber die Gore-Tabellen (rund 1 ms); die Tasten F2 / F3 sind dann fuer den Mod.\n"
+             "# Rueckweg: staerke_tasten=0 = Funktion aus, Staerke fest 100 Prozent (die txt-Datei wird dann nicht gelesen).\n"
+             "# taste_staerker / taste_schwaecher: F1 bis F12, 0 oder leer = diese Taste aus. Belegt sind schon: F4 und F11\n"
+             "# (Trainer), F5 bis F10 (Emulator). Frei: F1, F2, F3, F12.\n"
+             "staerke_tasten=1\n"
+             "taste_staerker=F3\n"
+             "taste_schwaecher=F2\n"
+             "# brocken_partikel_s: Fleischbrocken, Knochen usw. sind Modell-Partikel. Ziel in Sekunden (hoechstens 120)\n"
+             "# fuer die Stelle unten (brocken_partikel_code); nie kuerzer als im Original. 0 = aus = Original.\n"
+             "# Preis: mehr lebende Partikel (das Spiel hat 5952 Plaetze fuer alle Effekte zusammen), das Ausblenden\n"
+             "# wird mitgestreckt. Rueckweg: 0. Standard 30 seit v0.22.\n"
+             "brocken_partikel_s=30\n"
+             "# brocken_partikel_code=1 (v0.22): eine Stelle im Spielcode (8 Bytes, dort schreibt das Spiel die Lebenszeit\n"
+             "# in jeden neuen Partikel) gibt jedem neuen Modell-Partikel mindestens brocken_partikel_s Sekunden,\n"
+             "# unabhaengig von Kurve und Evolution. Preis: die Stelle laeuft bei jedem neuen Partikel des Spiels (wenige\n"
+             "# Befehle); trifft alle Modell-Partikel, nicht nur Gore. Rueckweg: 0 = Stelle zaehlt nur (oder gar nicht,\n"
+             "# wenn auch messung_partikel_start=0).\n"
+             "brocken_partikel_code=1\n"
+             "# brocken_partikel_nur_gameobject=0: 1 = die Stelle verlaengert nur Partikel von Regeln mit ptxu_GameObject,\n"
+             "# andere Modell-Partikel bleiben wie im Original.\n"
+             "brocken_partikel_nur_gameobject=0\n"
+             "# messung_partikel_start=1 (v0.22, braucht log=1): hoechstens 1 Zeile je Sekunde partikel-start: wie viele\n"
+             "# Modell-Partikel neu gestartet sind, mit welcher Original-Lebenszeit, aus welchen Regeln, wie viele\n"
+             "# verlaengert wurden. Die Stelle selbst bleibt (brocken_partikel_code), nur die Zeilen fallen weg. Standard 0\n"
+             "# seit v0.24.\n"
+             "messung_partikel_start=0\n"
+             "# einschuss_jeder_treffer=1 (v0.23): jeder Treffer zeigt seinen Einschuss-Effekt (Blut, Staub, Funken). Das\n"
+             "# Spiel startet denselben Effekt sonst nicht noch einmal, solange in der Naehe ein frischer Eintrag steht\n"
+             "# (bei Dauerfeuer nur etwa jeder 3.-4. Schuss). Eine Stelle im Spielcode (6 Bytes) nimmt diese Sperre weg.\n"
+             "# Preis: jeder Treffer jeder Waffe (auch NPCs) belegt einen der 512 Effekt-Plaetze; bei viel Dauerfeuer\n"
+             "# koennen andere Effekte ausfallen, fps koennen sinken. Rueckweg: 0 = Original.\n"
+             "einschuss_jeder_treffer=1\n"
+             "# messung_einschuss=1 (v0.23, nur Lesen, braucht log=1): einmal je Sekunde Effekt-Speicher (x/512), Emitter\n"
+             "# (x/1024), Partikel (x/5952) und die Effekt-Historie des Spiels; Zeilen einschuss-speicher,\n"
+             "# einschuss-historie, einschuss-schuesse, einmal nach dem Laden einschuss-info. Zeigt den Preis von\n"
+             "# einschuss_jeder_treffer. Standard 0 seit v0.24.\n"
+             "messung_einschuss=0\n"
+             "# leiche_tragen_trotz_glied (v0.21): das Spiel bietet Hochheben nicht an, wenn der Leiche ein anderes Stueck\n"
+             "# als Kopf, Hand oder Fuss fehlt. 1 = kein fehlendes Stueck sperrt, 2 = Unterarm / Unterschenkel erlaubt,\n"
+             "# ganzer Arm / ganzes Bein sperrt weiter, 0 = Original. Aendert 4 Bytes im Spielcode (ein Vergleichswert).\n"
+             "# Preis: gilt fuer jede Interaktion mit dieser Pruefung; die Trage-Animation ohne die Knochen ist ungeprueft.\n"
+             "leiche_tragen_trotz_glied=1\n";
         return;
     }
     std::string line;
@@ -388,6 +608,26 @@ void ReadIni(const std::string& path) {
             g_set.rollLimb = v == "0" ? 0 : v == "h" ? 2 : 1;
         }
         else if (line.rfind("fahrzeug_abriss_ab_kmh=", 0) == 0) g_set.rollKmh = std::atoi(line.c_str() + 23);
+        else if (line.rfind("messung_treffer=", 0) == 0) g_set.hitLab = line.substr(16, 1) != "0";
+        else if (line.rfind("treffer_tabelle=", 0) == 0) g_set.hitTable = line.substr(16, 1) != "0";
+        else if (line.rfind("treffer_bruch_stufe=", 0) == 0) g_set.hitBreak = line.substr(20, 1) != "0";
+        else if (line.rfind("treffer_schwelle=", 0) == 0) g_set.hitThreshold = line.substr(17, 1) != "0";  // "auto" or "0"
+        else if (line.rfind("kopf_schwelle=", 0) == 0) g_set.headThreshold = line.substr(14, 1) != "0";
+        else if (line.rfind("staerke_tasten=", 0) == 0) g_set.strKeys = line.substr(15, 1) != "0";
+        else if (line.rfind("taste_staerker=", 0) == 0) g_set.keyUp = ParseFKey(line.substr(15), &g_set.keyError);
+        else if (line.rfind("taste_schwaecher=", 0) == 0) g_set.keyDown = ParseFKey(line.substr(17), &g_set.keyError);
+        else if (line.rfind("brocken_partikel_s=", 0) == 0) {
+            const int v = std::atoi(line.c_str() + 19);  // 0 (or anything that is no number) = off
+            g_set.lifeSec = v < 0 ? 0 : v > 120 ? 120 : v;
+        } else if (line.rfind("brocken_partikel_code=", 0) == 0) g_set.lifeCode = line.substr(22, 1) != "0";
+        else if (line.rfind("brocken_partikel_nur_gameobject=", 0) == 0) g_set.lifeOnlyObj = line.substr(32, 1) == "1";
+        else if (line.rfind("messung_partikel_start=", 0) == 0) g_set.startLab = line.substr(23, 1) != "0";
+        else if (line.rfind("messung_einschuss=", 0) == 0) g_set.impactLab = line.substr(18, 1) != "0";
+        else if (line.rfind("einschuss_jeder_treffer=", 0) == 0) g_set.impactAll = line.substr(24, 1) != "0";
+        else if (line.rfind("leiche_tragen_trotz_glied=", 0) == 0) {
+            const std::string v = line.substr(26, 1);
+            g_set.carryFix = v == "2" ? 2 : v == "0" ? 0 : 1;
+        }
     }
     auto clampFactor = [](float f) { return (f > 0.0f && f <= 50.0f) ? f : 1.0f; };
     g_set.boomFactor = clampFactor(g_set.boomFactor);
@@ -669,6 +909,8 @@ constexpr std::uint64_t kLimbAttach[4] = {1ull << 5, 1ull << 8, 1ull << 11, 1ull
 std::uint8_t* g_caveSite = nullptr;
 std::uint8_t* g_cave = nullptr;
 std::uint8_t* g_roll = nullptr;  // v0.16: the second cave (vehicle roll), see "whole limb on the vehicle roll"
+std::uint8_t* g_hit = nullptr;   // v0.17: the third cave (hit table), see "hit counts per weapon and body part"
+std::uint8_t* g_pstartCave = nullptr;  // v0.22: the fourth cave (life span of a new particle), see "particle start cave"
 bool g_caveAlt = false;  // wechsel: 0x05 / 0x0A in turn, moved on by the blast tracker
 int g_caveNow = 0;       // limb bits the cave adds right now (0 = cave not in)
 
@@ -748,7 +990,8 @@ bool WriteCodeStopped(std::uint8_t* at, const std::uint8_t* bytes, std::size_t n
             if (!GetThreadContext(h, &ctx)) continue;
             const auto ip = reinterpret_cast<const std::uint8_t*>(ctx.Rip);
             if ((ip >= busyLo && ip < busyHi) || (g_cave && ip >= g_cave && ip < g_cave + kCaveSize) ||
-                (g_roll && ip >= g_roll && ip < g_roll + kCaveSize))
+                (g_roll && ip >= g_roll && ip < g_roll + kCaveSize) || (g_hit && ip >= g_hit && ip < g_hit + kCaveSize) ||
+                (g_pstartCave && ip >= g_pstartCave && ip < g_pstartCave + kCaveSize))
                 busy = true;
         }
         if (!busy) {
@@ -1321,6 +1564,613 @@ void RestoreRollCave() {
     g_roll = nullptr;
 }
 
+// ---------------------------------------------------------------- hit counts per weapon and body part (v0.17, ini treffer_tabelle)
+// Kevin 15.12.2026: every gun shall take a limb off after a number of hits per body part. Measured with v0.16.2 (logs
+// build\shvi-v0.16.2-20261215.log / -lauf2-): pistol +14 per hit, rifle +20, shotgun +120 per shot (6 events x 20 in one
+// frame), game limit 100 - and a leg shot up to more than 2000 points never came off, only the hit on the foot did.
+// Reason (recherche-treffer.md "Frage 3", read again 15.12.2026 as "17. Lesung"): behind the roll the gore decision
+// cuts the piece mask by weapon class, and a weapon that is not blast-class keeps only pieces 3/6/9/12 (hand / foot):
+//   1426D8BAE  call 0x1426E03D0 (= !0x141700F30) ; mov rdx,0xFFFFFFFFFFFF924F ; test al,al ; jne 0x1426D8BD1
+//   1426D8BD1  lea rcx,[rsp+0xE0]        <- 8 bytes, all three cuts join here with their mask in rdx   ** the site **
+//   1426D8BD9  and rdx,[rcx+0x60] ; call 0x1424AEB50 (= mov [rcx+0x60],rdx ; ret)
+// The counter only decides whether the roll is surely won; it never decided what comes off.
+// What v0.17 does [eigene Loesung] - no finished solution for "hit count per weapon" exists (recherche-community.md);
+// every block ran in the game before (see the header, "Hit counts v0.17"):
+//   (1) data: the gain of the gun tables named in treffer-tabelle.ini is set to Kevin's "Wucht" (ApplyGoreFactors, with
+//       its Keep / restore), the further distance stages keep the game's ratio to the first stage.
+//   (2) code: a third cave at 0x1426D8BD1. Only for the mask 0xFFFF924F (not blast-class), not for the three impact
+//       "weapons" of the vehicle roll, never for the player's own ped. Per limb i (0 left arm, 1 right arm, 2 left
+//       leg, 3 right leg; piece bits 0x38 / 0x1C0 / 0xE00 / 0x7000 - the very mapping the game uses when it resets the
+//       counters, 0x1426D8CFB-0x1426D8D32) that has a piece bit in the mask [rsp+0x140]:
+//         hit piece = the bit nearest to the body (the game's own extra bits from H+0xA are always hand / foot, 12. Lesung)
+//         counter   = dword [C + 0x118 + 4*i], C = [rsp+0xD0] (it already holds this hit, 0x1426D8761)
+//         counter >= limit of the hit piece         -> the hit piece and every piece further out stay in the mask, and
+//                                                      their bits are set in rdx so the cut leaves them
+//         counter >= bruch_bei * limit (and below)  -> the limb's piece bits go, the fracture piece of the limb comes:
+//                                                      0x10 + 2*i for forearm / calf, 0xF + 2*i otherwise - what the
+//                                                      game's mode 1 gives for these parts (0x141A99A80, "Frage 4")
+//         below                                     -> the limb's piece bits go (also hand / foot: nothing early)
+//   (3) data: the game sets the piece bit only when the roll is won, and the roll is sure only from the game's limb
+//       limit on (int32 at 0x1477B1678, 100). The plugin lowers that int32 to the smallest limit the cave acts on
+//       (ini treffer_schwelle=auto), after the game's one-time init has run (guard at +4 neither 0 nor -1), and
+//       writes the old value back on unload. See "limb limit for the hit table" below.
+// State at the site (17. Lesung): every way in is `call ; mov rdx,imm32 ; test al,al ; jne/fall through`, so rax, rcx,
+// r8-r11 and the flags are dead (rcx is written by the replaced instruction, the flags by the `and` behind it, rax by
+// 0x1426D8BE2). The cave uses rax, r8, r9 and the flags, changes rdx only by OR-ing piece bits in, reads E / ped / C
+// from their stack slots ([rsp+0x48] one writer 0x1426D7D93, [rsp+0x58] one writer 0x1426D7FAE, [rsp+0xD0] one writer
+// 0x1426D800B - the first two are what the v0.16.1 cave reads), calls nothing, pushes nothing, and runs the replaced
+// instruction last. No jump of the game targets 0x1426D8BD2-0x1426D8BD8; the 8 bytes hold nothing RIP-relative and no
+// gs: prefix, neither does the signature or the cave. The cave page holds its own counters and limits and refers to
+// nothing in this plugin: it stays valid without us.
+// kSigRollCave and kSigBlastAttach contain these 8 bytes: this cave goes in LAST and comes out FIRST, so each of them
+// sees its original bytes.
+
+// <hit-ini>  (pure: no game access, no log - also compiled into the offline test of v0.17)
+// treffer-tabelle.ini: Kevin's numbers. [grenzen] points per body part, [wucht_gruppe] points per hit of a group,
+// [tabellen] gore table -> group, [wucht_waffe] weapon hash -> points (for the weapon's whole table), [stufen].
+struct HitGroup {
+    std::string name;
+    bool keep = true;  // "unveraendert": the table stays as it is
+    int force = 0;     // points per hit (shotguns: per shot)
+    int perShot = 1;   // counting events per shot; the table gets force / perShot, rounded up
+};
+struct HitConfig {
+    int limit[6] = {80, 140, 180, 100, 200, 250};  // hand, unterarm, oberarm, fuss, unterschenkel, oberschenkel
+    int head = 40;                                 // v0.17.1: the game's head limit is lowered to this (ini kopf_schwelle=1)
+    float breakAt = 0.5f, tearAt = 1.0f;
+    int minGain = 1;
+    int percent = 100;  // v0.18: global strength level, multiplies every force (set by the strength keys, not by the ini)
+    std::vector<HitGroup> groups;
+    std::vector<std::pair<std::uint32_t, std::string>> tables;  // gore table hash (GD+8) -> group name
+    std::vector<std::pair<std::uint32_t, int>> weapons;         // weapon hash -> points
+    int errors = 0;
+    std::string firstError;
+};
+constexpr const char* const kHitParts[6] = {"hand", "unterarm", "oberarm", "fuss", "unterschenkel", "oberschenkel"};
+// The values of treffer-tabelle.ini as of 15.12.2026 - used when the file is missing.
+constexpr const char* kHitDefaultIni =
+    "[grenzen]\nkopf=40\nhand=80\nunterarm=140\noberarm=180\nfuss=100\nunterschenkel=200\noberschenkel=250\n"
+    "[wucht_gruppe]\npistole=33\npistole_schwer=50\nrevolver=43\nmp=33\nsturmgewehr=67\ndmr=117\nschrot=84\n"
+    "schrot_zweitmunition=84\nscharfschuetze=100\nanti_material=250\nmg=83\nexplosiv=unveraendert\n"
+    "nahkampf=unveraendert\nohne_zuwachs=unveraendert\n"
+    "[tabellen]\n8193A7EC=pistole\nFBBDDDD9=pistole_schwer\nA6601DDB=revolver\nC136448C=mp\n23D20805=sturmgewehr\n"
+    "1A798EFE=sturmgewehr\n5E270EC8=dmr\n355266B5=schrot\nAFC59404=schrot_zweitmunition\nFC160F9A=scharfschuetze\n"
+    "196BCBA8=scharfschuetze\n432559EC=anti_material\n0335A6FD=mg\n4EE33BD6=explosiv\nBC77FF03=nahkampf\n"
+    "6FECAF45=ohne_zuwachs\n"
+    "[wucht_waffe]\n"
+    "[stufen]\nbruch_bei=0.5\nab_bei=1.0\nentfernung=spiel\nmindest_zuwachs=1\nschrot_ereignisse_je_schuss=6\n"
+    "schrot_zweitmunition_ereignisse_je_schuss=1\n";
+
+std::string HitTrim(const std::string& s) {
+    const char* ws = " \t\r\n";
+    const auto a = s.find_first_not_of(ws);
+    if (a == std::string::npos) return {};
+    std::string out = s.substr(a, s.find_last_not_of(ws) - a + 1);
+    for (char& ch : out)
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    return out;
+}
+bool HitHash(const std::string& s, std::uint32_t* out) {
+    if (s.size() != 8) return false;
+    for (char ch : s)
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+    *out = static_cast<std::uint32_t>(std::strtoul(s.c_str(), nullptr, 16));
+    return true;
+}
+bool HitInt(const std::string& s, int lo, int hi, int* out) {
+    if (s.empty()) return false;
+    char* end = nullptr;
+    const long v = std::strtol(s.c_str(), &end, 10);
+    if (*end || v < lo || v > hi) return false;
+    *out = static_cast<int>(v);
+    return true;
+}
+bool HitFloat(std::string s, float lo, float hi, float* out) {
+    if (s.empty()) return false;
+    for (char& ch : s)
+        if (ch == ',') ch = '.';  // "0,5" is fine
+    char* end = nullptr;
+    const double v = std::strtod(s.c_str(), &end);
+    if (*end || !(v >= lo && v <= hi)) return false;
+    *out = static_cast<float>(v);
+    return true;
+}
+HitGroup* HitFindGroup(HitConfig* c, const std::string& name) {
+    for (HitGroup& g : c->groups)
+        if (g.name == name) return &g;
+    return nullptr;
+}
+// Reads the whole text into *c (which holds the defaults of the scalar values). A line that cannot be read counts as an
+// error and changes nothing; comments start with ';' or '#', also behind a value.
+void ParseHitIni(std::istream& in, HitConfig* c) {
+    std::string line, section;
+    std::vector<std::pair<std::string, int>> perShot;
+    auto fail = [&](const std::string& what) {
+        if (!c->errors++) c->firstError = what;
+    };
+    bool first = true;
+    while (std::getline(in, line)) {
+        if (first && line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);  // UTF-8 mark of an editor
+        first = false;
+        const auto cut = line.find_first_of(";#");
+        if (cut != std::string::npos) line.erase(cut);
+        line = HitTrim(line);
+        if (line.empty()) continue;
+        if (line.front() == '[') {
+            const auto close = line.find(']');
+            section = close == std::string::npos ? std::string() : HitTrim(line.substr(1, close - 1));
+            if (section != "grenzen" && section != "wucht_gruppe" && section != "tabellen" && section != "wucht_waffe" && section != "stufen")
+                fail(line), section.clear();
+            continue;
+        }
+        const auto eq = line.find('=');
+        const std::string key = eq == std::string::npos ? std::string() : HitTrim(line.substr(0, eq));
+        const std::string val = eq == std::string::npos ? std::string() : HitTrim(line.substr(eq + 1));
+        bool ok = false;
+        if (key.empty() || val.empty() || section.empty()) ok = false;
+        else if (section == "grenzen") {
+            if (key == "kopf") ok = HitInt(val, 1, 100000, &c->head);
+            for (int k = 0; k < 6; ++k)
+                if (key == kHitParts[k]) ok = HitInt(val, 1, 100000, &c->limit[k]);
+        } else if (section == "wucht_gruppe") {
+            HitGroup g;
+            g.name = key;
+            g.perShot = key == "schrot" ? 6 : 1;  // measured 15.12.2026: 6 events per shotgun shot at close range
+            g.keep = val.rfind("unver", 0) == 0 || val == "0";  // "unveraendert" or 0: the table stays, its weapons pass the cave
+            ok = g.keep || HitInt(val, 1, 100000, &g.force);
+            if (ok) {
+                if (HitGroup* old = HitFindGroup(c, key)) g.perShot = old->perShot, *old = g;
+                else c->groups.push_back(g);
+            }
+        } else if (section == "tabellen") {
+            std::uint32_t h = 0;
+            ok = HitHash(key, &h);
+            if (ok) {
+                bool known = false;
+                for (auto& t : c->tables)
+                    if (t.first == h) t.second = val, known = true;
+                if (!known) c->tables.push_back({h, val});
+            }
+        } else if (section == "wucht_waffe") {
+            std::uint32_t h = 0;
+            int v = 0;
+            ok = HitHash(key, &h) && HitInt(val, 1, 100000, &v);
+            if (ok) {
+                bool known = false;
+                for (auto& w : c->weapons)
+                    if (w.first == h) w.second = v, known = true;
+                if (!known) c->weapons.push_back({h, v});
+            }
+        } else {  // stufen
+            const std::string tail = "_ereignisse_je_schuss";
+            int v = 0;
+            if (key == "bruch_bei") ok = HitFloat(val, 0.05f, 1.0f, &c->breakAt);
+            else if (key == "ab_bei") ok = HitFloat(val, 0.1f, 10.0f, &c->tearAt);
+            else if (key == "entfernung") ok = val == "spiel";  // the only mode built: stages keep the game's ratio
+            else if (key == "mindest_zuwachs") ok = HitInt(val, 0, 1000, &c->minGain);
+            else if (key.size() > tail.size() && key.compare(key.size() - tail.size(), tail.size(), tail) == 0) {
+                ok = HitInt(val, 1, 64, &v);
+                if (ok) perShot.push_back({key.substr(0, key.size() - tail.size()), v});
+            }
+        }
+        if (!ok) fail(line);
+    }
+    for (const auto& p : perShot) {
+        if (HitGroup* g = HitFindGroup(c, p.first)) g->perShot = p.second;
+        else fail(p.first + "_ereignisse_je_schuss");
+    }
+    for (const auto& t : c->tables)
+        if (!HitFindGroup(c, t.second)) fail("tabelle ohne gruppe: " + t.second);
+}
+const HitGroup* HitGroupOfTable(const HitConfig& c, std::uint32_t table) {
+    for (const auto& t : c.tables)
+        if (t.first == table)
+            for (const HitGroup& g : c.groups)
+                if (g.name == t.second) return &g;
+    return nullptr;
+}
+// Points the first stage of this gore table shall add per counting event; 0 = leave the table alone.
+// weaponForce > 0 = a [wucht_waffe] line of a weapon that uses the table (it beats the group).
+// v0.18 [eigene Loesung]: force at a strength level, rounded, at least 1 point.
+int HitScaledForce(int force, int percent) {
+    if (force <= 0) return 0;
+    const std::int64_t v = (static_cast<std::int64_t>(force) * percent + 50) / 100;
+    return v < 1 ? 1 : v > 1000000 ? 1000000 : static_cast<int>(v);
+}
+int HitEventGain(const HitConfig& c, std::uint32_t table, int weaponForce) {
+    const HitGroup* g = HitGroupOfTable(c, table);
+    const int force = HitScaledForce(weaponForce > 0 ? weaponForce : (g && !g->keep) ? g->force : 0, c.percent);
+    if (force <= 0) return 0;
+    const int per = g && g->perShot > 0 ? g->perShot : 1;
+    return (force + per - 1) / per;  // rounded up: n shots of `force` points surely reach n * force
+}
+// Gain of a further stage: the game's ratio to the first stage, rounded; a stage that had a gain keeps at least minGain.
+std::int32_t HitStageGain(const HitConfig& c, int eventGain, std::int32_t first, std::int32_t stage) {
+    if (first <= 0 || stage <= 0) return stage;
+    std::int64_t v = (2ll * eventGain * stage + first) / (2ll * first);
+    if (v < c.minGain) v = c.minGain;
+    return static_cast<std::int32_t>(v > 1000000 ? 1000000 : v);
+}
+struct HitLimits {
+    std::int32_t tear[6] = {}, brk[6] = {};  // same order as kHitParts; brk == tear = no fracture stage
+    std::int32_t threshold = 0;              // smallest value the cave acts on
+};
+HitLimits HitLimitsOf(const HitConfig& c, bool breakStage) {
+    HitLimits l;
+    for (int k = 0; k < 6; ++k) {
+        const double tear = static_cast<double>(c.limit[k]) * static_cast<double>(c.tearAt);
+        l.tear[k] = tear < 1.0 ? 1 : tear > 1.0e6 ? 1000000 : static_cast<std::int32_t>(tear + 0.5);
+        const double brk = std::ceil(static_cast<double>(c.limit[k]) * static_cast<double>(c.breakAt) - 1.0e-6);  // counter >= bruch_bei * limit
+        l.brk[k] = !breakStage || brk >= l.tear[k] ? l.tear[k] : brk < 1.0 ? 1 : static_cast<std::int32_t>(brk);
+        if (!k || l.brk[k] < l.threshold) l.threshold = l.brk[k];
+    }
+    return l;
+}
+// v0.18 [eigene Loesung]: shots from close range until a part is off, for the box of the strength keys and its log lines.
+// The same rule as the header of treffer-tabelle.ini: limit / points per shot, rounded up. points per shot = what the
+// table's first stage holds (eventGain) x counting events per shot. headLimit / limbFloor = the game's two limits as
+// they stand (100, or what kopf_schwelle / treffer_schwelle lowered them to): below limbFloor a bullet tears nothing.
+constexpr int kStrLevels[8] = {25, 50, 75, 100, 150, 200, 300, 400};
+constexpr int kStrLevelCount = 8, kStrLevelDefault = 3;
+constexpr int kShotPart[5] = {-1, 0, 3, 4, 5};  // kopf, then indices into kHitParts: hand, fuss, unterschenkel, oberschenkel
+struct HitShotRow {
+    int force = 0, eventGain = 0, perShot = 1;
+    int shots[5] = {};  // kopf, hand, fuss, unterschenkel, oberschenkel
+};
+int HitShots(int limit, int pointsPerShot) { return pointsPerShot <= 0 ? 0 : (limit + pointsPerShot - 1) / pointsPerShot; }
+// eventGain 0 = not read from the game yet: computed from the numbers as ApplyGoreFactors would set them.
+HitShotRow HitShotsOf(const HitConfig& c, const HitLimits& l, const HitGroup& g, int eventGain, int headLimit, int limbFloor) {
+    HitShotRow r;
+    r.force = HitScaledForce(g.force, c.percent);
+    r.perShot = g.perShot > 0 ? g.perShot : 1;
+    r.eventGain = eventGain > 0 ? eventGain : (r.force + r.perShot - 1) / r.perShot;
+    const int points = r.eventGain * r.perShot;
+    r.shots[0] = HitShots(headLimit, points);
+    for (int k = 1; k < 5; ++k) r.shots[k] = HitShots(l.tear[kShotPart[k]] > limbFloor ? l.tear[kShotPart[k]] : limbFloor, points);
+    return r;
+}
+// Fixed numbers (the ini of 15.12.2026: pistole 33, schrot 84 / 6 events, kopf 40) at three levels, counted by hand.
+bool HitShotSelfTest() {
+    HitConfig c;
+    c.head = 40;
+    c.groups.push_back({"pistole", false, 33, 1});
+    c.groups.push_back({"schrot", false, 84, 6});
+    c.tables.push_back({0x8193A7ECu, "pistole"});
+    c.tables.push_back({0x355266B5u, "schrot"});
+    const HitLimits l = HitLimitsOf(c, true);
+    struct Want { int percent, group, gain, shots[5]; };
+    const Want want[] = {{50, 0, 17, {3, 6, 6, 12, 15}},  {100, 0, 33, {2, 4, 4, 7, 8}},  {400, 0, 132, {1, 1, 1, 2, 2}},
+                         {25, 1, 4, {2, 5, 5, 9, 11}},    {100, 1, 14, {1, 2, 2, 3, 3}},  {400, 1, 56, {1, 1, 1, 1, 1}}};
+    for (const Want& w : want) {
+        c.percent = w.percent;
+        const HitGroup& g = c.groups[static_cast<std::size_t>(w.group)];
+        if (HitEventGain(c, c.tables[static_cast<std::size_t>(w.group)].first, 0) != w.gain) return false;
+        const HitShotRow r = HitShotsOf(c, l, g, 0, c.head, 100);
+        for (int k = 0; k < 5; ++k)
+            if (r.shots[k] != w.shots[k]) return false;
+    }
+    return HitScaledForce(1, 25) == 1 && HitScaledForce(33, 25) == 8;
+}
+// </hit-ini>
+
+// <hit-cave-emitter>  (pure function: the bytes of the cave for a cave at `cave` that returns to `back`; checked
+// offline before v0.17.0 was built: disassembled with capstone and run on a test frame against a model, see CHANGELOG)
+// data behind the code (code < 0x800; the cave is about 1350 bytes, every jump is a rel32)
+constexpr std::size_t kHitCode = 0x800, kHitPass = 0x800, kHitTear = 0x808, kHitBreak = 0x810, kHitUnder = 0x818, kHitMe = 0x820,
+                      kHitNoComp = 0x828, kHitPlayer = 0x830, kHitLimTear = 0x840, kHitLimBreak = 0x858;  // 6 int32 each
+// the weapon variants the cave decides for: dword count, then qwords (variant hash << 32 | weapon hash) up to the page end
+constexpr std::size_t kHitForeign = 0x838, kHitListCount = 0x878, kHitList = 0x880, kHitListCap = (0x1000 - 0x880) / 8;
+constexpr std::uint8_t kHitOriginal[8] = {0x48, 0x8D, 0x8C, 0x24, 0xE0, 0x00, 0x00, 0x00};  // lea rcx,[rsp+0xE0]
+std::size_t EmitHitCave(std::uint8_t* code, std::size_t cap, std::int64_t cave, std::int64_t back) {
+    enum { kMaxLabels = 64, kMaxFixes = 96 };
+    std::size_t n = 0, label[kMaxLabels] = {}, fixAt[kMaxFixes] = {};
+    int fixTo[kMaxFixes] = {}, fixes = 0, labels = 0;
+    auto put = [&](std::initializer_list<int> b) {
+        for (int x : b) {
+            if (n < cap) code[n] = static_cast<std::uint8_t>(x);
+            ++n;
+        }
+    };
+    auto put32 = [&](std::int64_t v) {
+        const auto d = static_cast<std::int32_t>(v);
+        if (n + 4 <= cap) std::memcpy(code + n, &d, 4);
+        n += 4;
+    };
+    auto data = [&](std::size_t off) { put32(static_cast<std::int64_t>(off) - static_cast<std::int64_t>(n + 4)); };  // disp32 that ends the instruction
+    auto newLabel = [&]() { return labels < kMaxLabels ? labels++ : 0; };
+    auto here = [&](int l) { label[l] = n; };
+    auto jump = [&](std::initializer_list<int> op, int to) {  // rel32 jump to a label, patched at the end
+        put(op);
+        if (fixes < kMaxFixes) fixAt[fixes] = n, fixTo[fixes] = to, ++fixes;
+        else n = cap + 1;  // cannot happen with the fixed layout below; makes the caller refuse the cave
+        n += 4;
+    };
+    auto count = [&](std::size_t off) { put({0xF0, 0x48, 0xFF, 0x05}), data(off); };  // lock inc qword [counter]
+    const int out = newLabel(), me = newLabel(), noComp = newLabel(), store = newLabel();
+    const int scan = newLabel(), ours = newLabel(), foreign = newLabel();
+
+    put({0x48, 0x81, 0xFA}), put32(static_cast<std::int32_t>(0xFFFF924Fu));  // cmp rdx,0xFFFFFFFFFFFF924F   the cut of a weapon that is not blast-class?
+    jump({0x0F, 0x85}, out);                                 // jne out                    (8007 / B6DF / FFFFFFFF: not ours)
+    put({0x48, 0x8B, 0x44, 0x24, 0x48});                     // mov rax,[rsp+0x48]         E (weapon hash at +0x7C)
+    put({0x81, 0x78, 0x7C}), put32(0x2335D2E1);              // cmp dword [rax+0x7C],2335D2E1   the three impact "weapons" of the
+    jump({0x0F, 0x84}, out);                                 // je out                          vehicle roll (0x1426E0055): not ours
+    put({0x81, 0x78, 0x7C}), put32(static_cast<std::int32_t>(0xCEF2385Bu));  // cmp dword [rax+0x7C],CEF2385B
+    jump({0x0F, 0x84}, out);                                 // je out
+    put({0x81, 0x78, 0x7C}), put32(0x4C9EF866);              // cmp dword [rax+0x7C],4C9EF866
+    jump({0x0F, 0x84}, out);                                 // je out
+    count(kHitPass);                                         // lock inc [passes]
+    // only a weapon variant whose gore table the plugin set: key = variant << 32 | weapon, as the game looks W up (0x1426D871E)
+    put({0x44, 0x8B, 0x40, 0x78});                           // mov r8d,[rax+0x78]         variant hash
+    put({0x49, 0xC1, 0xE0, 0x20});                           // shl r8,32
+    put({0x8B, 0x40, 0x7C});                                 // mov eax,[rax+0x7C]         weapon hash (upper half of rax = 0)
+    put({0x49, 0x09, 0xC0});                                 // or r8,rax
+    put({0x44, 0x8B, 0x0D}), data(kHitListCount);            // mov r9d,[count]
+    put({0x48, 0x8D, 0x05}), data(kHitList);                 // lea rax,[list]
+    here(scan);
+    put({0x45, 0x85, 0xC9});                                 // test r9d,r9d
+    jump({0x0F, 0x84}, foreign);                             // jz: not in the list - melee, a table we did not set, unknown
+    put({0x4C, 0x3B, 0x00});                                 // cmp r8,[rax]
+    jump({0x0F, 0x84}, ours);                                // je ours
+    put({0x48, 0x83, 0xC0, 0x08});                           // add rax,8
+    put({0x41, 0xFF, 0xC9});                                 // dec r9d
+    jump({0xE9}, scan);
+    here(ours);
+    put({0x48, 0x8B, 0x44, 0x24, 0x58});                     // mov rax,[rsp+0x58]         the ped
+    put({0x48, 0x3B, 0x05}), data(kHitPlayer);               // cmp rax,[player]
+    jump({0x0F, 0x84}, me);                                  // je: never on the player's own ped
+    put({0x4C, 0x8B, 0x84, 0x24, 0xD0, 0x00, 0x00, 0x00});   // mov r8,[rsp+0xD0]          C, the counter component
+    put({0x4D, 0x85, 0xC0});                                 // test r8,r8
+    jump({0x0F, 0x84}, noComp);                              // jz: no counters for this ped - the game's cut stays
+    put({0x4C, 0x8B, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00});   // mov r9,[rsp+0x140]         the piece mask R+0x60
+    for (int i = 0; i < 4; ++i) {
+        const int bit = 3 + 3 * i;                           // hand / foot piece of this limb; +1 forearm / calf; +2 next to the body
+        const std::size_t low = i < 2 ? 0 : 3;               // index into the limits: arm = hand.., leg = fuss..
+        const std::int32_t all = 7 << bit, keepOut = ~all;
+        const int next = newLabel(), up = newLabel(), mid = newLabel(), under = newLabel();
+        const int tearLow = newLabel(), tearMid = newLabel(), tearUp = newLabel(), breakLimb = newLabel(), breakMid = newLabel();
+        put({0x41, 0xF7, 0xC1}), put32(all);                 // test r9d, the three piece bits of limb i
+        jump({0x0F, 0x84}, next);                            // jz next limb
+        put({0x41, 0x8B, 0x80}), put32(0x118 + 4 * i);       // mov eax,[r8+0x118+4*i]     the limb's counter
+        put({0x41, 0xF7, 0xC1}), put32(static_cast<std::int32_t>(4 << bit));            // test r9d, piece next to the body
+        jump({0x0F, 0x85}, up);                              // jnz: upper arm / thigh was hit
+        put({0x41, 0xF7, 0xC1}), put32(static_cast<std::int32_t>(2 << bit));            // test r9d, middle piece
+        jump({0x0F, 0x85}, mid);                             // jnz: forearm / calf was hit
+        put({0x3B, 0x05}), data(kHitLimTear + 4 * low);      // cmp eax,[limit hand / fuss]
+        jump({0x0F, 0x83}, tearLow);                         // jae: off
+        put({0x3B, 0x05}), data(kHitLimBreak + 4 * low);     // cmp eax,[fracture limit hand / fuss]
+        jump({0x0F, 0x83}, breakLimb);                       // jae: fracture
+        jump({0xE9}, under);
+        here(up);
+        put({0x3B, 0x05}), data(kHitLimTear + 4 * (low + 2));   // cmp eax,[limit oberarm / oberschenkel]
+        jump({0x0F, 0x83}, tearUp);
+        put({0x3B, 0x05}), data(kHitLimBreak + 4 * (low + 2));  // cmp eax,[fracture limit oberarm / oberschenkel]
+        jump({0x0F, 0x83}, breakLimb);
+        jump({0xE9}, under);
+        here(mid);
+        put({0x3B, 0x05}), data(kHitLimTear + 4 * (low + 1));   // cmp eax,[limit unterarm / unterschenkel]
+        jump({0x0F, 0x83}, tearMid);
+        put({0x3B, 0x05}), data(kHitLimBreak + 4 * (low + 1));  // cmp eax,[fracture limit unterarm / unterschenkel]
+        jump({0x0F, 0x83}, breakMid);
+        here(under);                                         // below every limit: nothing of this limb comes off
+        put({0x49, 0x81, 0xE1}), put32(keepOut);             // and r9,~pieces of limb i
+        count(kHitUnder);
+        jump({0xE9}, next);
+        const int tearTo[3] = {tearLow, tearMid, tearUp};
+        for (int k = 0; k < 3; ++k) {                        // off: the hit piece and everything further out
+            const std::int32_t pieces = ((2 << k) - 1) << bit;  // 1, 3, 7 pieces counted from the hand / foot
+            here(tearTo[k]);
+            put({0x49, 0x81, 0xE1}), put32(keepOut);         // and r9,~pieces of limb i
+            put({0x49, 0x81, 0xC9}), put32(pieces);          // or r9,pieces               inline 0x141B77B50, as in the v0.14 cave
+            put({0x48, 0x81, 0xCA}), put32(pieces);          // or rdx,pieces              the cut leaves exactly these
+            count(kHitTear);
+            jump({0xE9}, next);
+        }
+        const int breakTo[2] = {breakLimb, breakMid};
+        for (int k = 0; k < 2; ++k) {                        // fracture: 0xF + 2*i (limb), 0x10 + 2*i (forearm / calf)
+            here(breakTo[k]);
+            put({0x49, 0x81, 0xE1}), put32(keepOut);         // and r9,~pieces of limb i
+            put({0x49, 0x81, 0xC9}), put32(static_cast<std::int32_t>(1 << (0xF + 2 * i + k)));  // or r9,fracture piece (bits >= 15 pass every cut)
+            count(kHitBreak);
+            if (k == 0) jump({0xE9}, next);
+        }
+        here(next);
+    }
+    here(store);
+    put({0x4C, 0x89, 0x8C, 0x24, 0x40, 0x01, 0x00, 0x00});   // mov [rsp+0x140],r9         the mask the game's `and` reads next
+    jump({0xE9}, out);
+    here(foreign);                                           // the game's cut stays exactly as it is
+    count(kHitForeign);
+    jump({0xE9}, out);
+    here(noComp);
+    count(kHitNoComp);
+    jump({0xE9}, out);
+    here(me);
+    count(kHitMe);
+    here(out);
+    for (std::uint8_t b : kHitOriginal) put({b});            // lea rcx,[rsp+0xE0]         the replaced instruction
+    put({0xE9}), put32(back - (cave + static_cast<std::int64_t>(n) + 4));  // jmp 0x1426D8BD9
+    for (int i = 0; i < fixes; ++i) {
+        const auto d = static_cast<std::int32_t>(static_cast<std::int64_t>(label[fixTo[i]]) - static_cast<std::int64_t>(fixAt[i] + 4));
+        if (fixAt[i] + 4 <= cap) std::memcpy(code + fixAt[i], &d, 4);
+    }
+    return n;  // > cap = did not fit, nothing usable
+}
+// </hit-cave-emitter>
+
+HitConfig g_hitCfg;
+HitLimits g_hitLim;
+bool g_hitOn = false;  // ini treffer_tabelle=1 (set in ScriptMain once the numbers are read)
+std::uint8_t* g_hitSite = nullptr;
+static_assert(kCaveSize == 0x1000 && kHitList + 8 * kHitListCap == kCaveSize, "the list ends with the cave page");
+// (variant << 32 | weapon) of every weapon variant whose gore table ApplyGoreFactors set; only ever grows, so the cave
+// (which reads the count first) never sees a half-written entry: entry first, count after it.
+std::vector<std::uint64_t> g_hitKeys;
+int g_hitKeysInCave = 0;
+bool g_hitKeysFull = false;
+void HitKeyAdd(std::uint32_t weapon, std::uint32_t variant) {
+    const std::uint64_t key = (static_cast<std::uint64_t>(variant) << 32) | weapon;
+    for (std::uint64_t k : g_hitKeys)
+        if (k == key) return;
+    g_hitKeys.push_back(key);
+}
+void SyncHitList() {
+    if (!g_hit) return;
+    const int before = g_hitKeysInCave;
+    while (g_hitKeysInCave < static_cast<int>(g_hitKeys.size()) && g_hitKeysInCave < static_cast<int>(kHitListCap)) {
+        std::memcpy(g_hit + kHitList + 8ull * static_cast<unsigned>(g_hitKeysInCave), &g_hitKeys[static_cast<std::size_t>(g_hitKeysInCave)], 8);
+        ++g_hitKeysInCave;
+        InterlockedExchange(reinterpret_cast<volatile LONG*>(g_hit + kHitListCount), static_cast<LONG>(g_hitKeysInCave));
+    }
+    if (g_hitKeysInCave != before)
+        Log("treffer-liste: %d eintraege in der hoehle (waffe+variante mit gesetzter tabelle; jede andere waffe laesst die hoehle "
+            "unveraendert durch)",
+            g_hitKeysInCave);
+    if (g_hitKeys.size() > kHitListCap && !g_hitKeysFull) {
+        g_hitKeysFull = true;
+        Log("treffer-liste: FEHLER %u eintraege, platz fuer %u - der rest laeuft unveraendert durch", static_cast<unsigned>(g_hitKeys.size()),
+            static_cast<unsigned>(kHitListCap));
+    }
+}
+
+const char* HitLimitText(const HitLimits& l) {
+    static char buf[200];
+    int len = 0;
+    for (int k = 0; k < 6; ++k)
+        len += std::snprintf(buf + len, sizeof(buf) - static_cast<std::size_t>(len), "%s%s=%d/%d", k ? " " : "", kHitParts[k], l.tear[k], l.brk[k]);
+    return buf;
+}
+// treffer-tabelle.ini next to better-gore.ini. Missing -> the built-in values (= the file of 15.12.2026). A file with a
+// line that cannot be read is refused as a whole (FEHLER line), the built-in values are used: never half of Kevin's numbers.
+void LoadHitTable(const std::string& path) {
+    HitConfig c;
+    bool fromFile = false;
+    {
+        std::ifstream f(path);
+        if (f) {
+            ParseHitIni(f, &c);
+            fromFile = c.errors == 0;
+            if (c.errors)
+                Log("treffer-tabelle-datei: FEHLER %d zeile(n) in treffer-tabelle.ini nicht lesbar, erste: \"%.80s\" - datei nicht benutzt, "
+                    "eingebaute standardwerte",
+                    c.errors, c.firstError.c_str());
+        } else Log("treffer-tabelle-datei: fehlt (treffer-tabelle.ini neben better-gore.ini) - eingebaute standardwerte");
+    }
+    if (!fromFile) {
+        c = HitConfig{};
+        std::istringstream in(kHitDefaultIni);
+        ParseHitIni(in, &c);
+    } else
+        Log("treffer-tabelle-datei: gelesen (treffer-tabelle.ini: %u gruppen, %u tabellen, %u waffen-zeilen)",
+            static_cast<unsigned>(c.groups.size()), static_cast<unsigned>(c.tables.size()), static_cast<unsigned>(c.weapons.size()));
+    g_hitCfg = c;
+    g_hitLim = HitLimitsOf(c, g_set.hitBreak);
+    Log("treffer-grenzen: %s (punkte ab/bruch je koerperteil) bruch_bei=%.2f ab_bei=%.2f bruch_stufe=%d kleinste_grenze=%d kopf=%d "
+        "(kopf: ziel der kopf-schwelle, wenn ini kopf_schwelle=1)",
+        HitLimitText(g_hitLim), static_cast<double>(c.breakAt), static_cast<double>(c.tearAt), g_set.hitBreak ? 1 : 0, g_hitLim.threshold,
+        c.head);
+}
+
+// signature = the proposal of recherche-treffer.md, 1 hit in the exe (0x1426D8BCD); it holds neither the imm32 that
+// explosion_ansatz changes (0x1426D8BC9) nor the site of the v0.16.1 cave (0x1426D8BE2) nor a gs: byte
+constexpr const char* kSigHitCave = "84 C0 75 11 48 8D 8C 24 E0 00 00 00 48 23 51 60 E8";
+constexpr int kHitSiteOffset = 4;  // 0x1426D8BD1 inside the signature
+// `mov rdx,0xFFFFFFFFFFFF924F ; test al,al ; jne site` at 0x1426D8BB3 = site - 30: the cut the cave looks for
+constexpr std::uint8_t kHitCutHead[11] = {0x48, 0xC7, 0xC2, 0x4F, 0x92, 0xFF, 0xFF, 0x84, 0xC0, 0x75, 0x13};
+// the call behind the site must be `mov [rcx+0x60],rdx ; ret` (0x1424AEB50): the mask goes on exactly as the cave left it
+constexpr std::uint8_t kHitStoreHead[5] = {0x48, 0x89, 0x51, 0x60, 0xC3};
+
+std::uint64_t HitCount(std::size_t off) {
+    return g_hit ? static_cast<std::uint64_t>(*reinterpret_cast<volatile LONG64*>(g_hit + off)) : 0;
+}
+// same pointer and same reason as SetCavePlayer / SetRollPlayer: what a bullet does to the player stays the game's
+void SetHitPlayer(const Ref& me) {
+    if (!g_hit) return;
+    InterlockedExchange64(reinterpret_cast<volatile LONG64*>(g_hit + kHitPlayer),
+                          static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(shvi::entity_ptr(me))));
+}
+
+// Must run AFTER ApplyBlastAttach and ApplyRollCave (their signatures contain the 8 bytes of this site).
+void ApplyHitCave() {
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigHitCave, &hit);
+    if (hits != 1) return Log("treffer-hoehle: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* site = hit + kHitSiteOffset;
+    std::uint8_t before[sizeof(kHitOriginal)];
+    std::memcpy(before, site, sizeof(before));  // the LIVE bytes of the loaded image
+    if (std::memcmp(before, kHitOriginal, sizeof(kHitOriginal)) != 0)
+        return Log("treffer-hoehle: FEHLER die 8 bytes an %ls+0x%llX sind nicht das original (gelesen %02X %02X %02X %02X %02X %02X %02X %02X, "
+                   "erwartet 48 8D 8C 24 E0 00 00 00) - nichts geaendert",
+                   g_mod.name, static_cast<unsigned long long>(site - g_mod.base), before[0], before[1], before[2], before[3], before[4],
+                   before[5], before[6], before[7]);
+    if (std::memcmp(site - 30, kHitCutHead, sizeof(kHitCutHead)) != 0)
+        return Log("treffer-hoehle: FEHLER vor der stelle steht nicht die kuerzung FFFF924F (%ls+0x%llX) - nichts geaendert", g_mod.name,
+                   static_cast<unsigned long long>(site - 30 - g_mod.base));
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(g_mod.base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(g_mod.base + dos->e_lfanew);
+    std::uint8_t* store = RipTarget(site + 13, 4);  // target of the call at 0x1426D8BDD
+    if (store < g_mod.base || store + sizeof(kHitStoreHead) > g_mod.base + nt->OptionalHeader.SizeOfImage ||
+        std::memcmp(store, kHitStoreHead, sizeof(kHitStoreHead)) != 0)
+        return Log("treffer-hoehle: FEHLER der aufruf hinter der stelle ist nicht mov [rcx+0x60],rdx ; ret - nichts geaendert");
+    std::uint8_t* cave = AllocNear(site);
+    if (!cave) return Log("treffer-hoehle: FEHLER kein freier speicher in +-2 GB um die stelle - nichts geaendert");
+    static std::uint8_t code[kHitCode];
+    std::memset(code, 0, sizeof(code));
+    const std::size_t n = EmitHitCave(code, sizeof(code), reinterpret_cast<std::int64_t>(cave),
+                                      reinterpret_cast<std::int64_t>(site) + static_cast<std::int64_t>(sizeof(kHitOriginal)));
+    if (n > sizeof(code)) {
+        VirtualFree(cave, 0, MEM_RELEASE);
+        return Log("treffer-hoehle: FEHLER hoehle zu gross (%zu bytes) - nichts geaendert", n);
+    }
+    std::memcpy(cave, code, sizeof(code));
+    std::memcpy(cave + kHitLimTear, g_hitLim.tear, sizeof(g_hitLim.tear));
+    std::memcpy(cave + kHitLimBreak, g_hitLim.brk, sizeof(g_hitLim.brk));
+    FlushInstructionCache(GetCurrentProcess(), cave, kCaveSize);
+
+    std::uint8_t jump[sizeof(kHitOriginal)] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+    const auto d = static_cast<std::int32_t>(cave - (site + 5));
+    std::memcpy(jump + 1, &d, 4);
+    DWORD error = 0;
+    if (!WriteCodeStopped(site, jump, sizeof(jump), site + 1, site + sizeof(jump), &error)) {
+        VirtualFree(cave, 0, MEM_RELEASE);  // nothing points at it
+        return Log("treffer-hoehle: FEHLER schreiben nicht moeglich (%s %lu) - nichts geaendert",
+                   error ? "VirtualProtect" : "ein thread stand 20 mal in der stelle", error);
+    }
+    g_hit = cave;
+    g_hitSite = site;
+    g_hitKeysInCave = 0;
+    Log("treffer-hoehle: an, %ls+0x%llX hoehle bei %p (%zu bytes), nur kuerzung FFFF924F (keine explosions-waffe), nur waffen der "
+        "treffer-liste, nicht die spielfigur, grenzen ab/bruch %s, vorher %02X %02X %02X %02X %02X %02X %02X %02X gelesen %02X %02X %02X %02X %02X %02X "
+        "%02X %02X, dahinter %02X %02X %02X %02X %02X",
+        g_mod.name, static_cast<unsigned long long>(site - g_mod.base), static_cast<void*>(cave), n, HitLimitText(g_hitLim), before[0],
+        before[1], before[2], before[3], before[4], before[5], before[6], before[7], site[0], site[1], site[2], site[3], site[4], site[5],
+        site[6], site[7], site[8], site[9], site[10], site[11], site[12]);
+    SyncHitList();  // empty until the tables were set (ApplyGoreFactors); until then every weapon passes untouched
+}
+
+// Must run BEFORE the other restores of this code area (see ApplyHitCave).
+void RestoreHitCave() {
+    if (!g_hitSite) return;
+    std::uint8_t jump[5] = {0xE9, 0, 0, 0, 0};
+    const auto d = static_cast<std::int32_t>(g_hit - (g_hitSite + 5));
+    std::memcpy(jump + 1, &d, 4);
+    DWORD error = 0;
+    // as RestoreRollCave: only if the jump is still ours; the page is freed only after the original is back and a second
+    // stopped pass found no thread inside it (the cave calls nothing, a thread is in it for a few instructions only)
+    const bool ours = std::memcmp(g_hitSite, jump, 5) == 0;
+    std::uint8_t* cave = g_hit;
+    if (ours && WriteCodeStopped(g_hitSite, kHitOriginal, sizeof(kHitOriginal), g_hitSite + 1, g_hitSite + sizeof(kHitOriginal), &error)) {
+        Sleep(50);
+        if (WriteCodeStopped(g_hitSite, kHitOriginal, sizeof(kHitOriginal), g_hitSite + 1, g_hitSite + sizeof(kHitOriginal), &error)) {
+            g_hit = nullptr;
+            VirtualFree(cave, 0, MEM_RELEASE);
+        }
+    }  // else: the jump stays and so does the cave (it needs nothing from this plugin)
+    g_hitSite = nullptr;
+    g_hit = nullptr;
+    g_hitKeysInCave = 0;
+}
+
+
 // ---------------------------------------------------------------- gore strength per weapon class
 // Every weapon variant W points at a gore profile ([W+0x68], a store entry). Its data GD holds stages
 // {float damage limit, float probability, int counter gain} (12 bytes). A hit adds the gain of the first stage whose
@@ -1336,6 +2186,11 @@ T Rd(std::uintptr_t a) {
     if (a < 0x10000 || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(a), &v, sizeof(T), &got) || got != sizeof(T))
         return T{};
     return v;
+}
+template <class T>
+bool RdOk(std::uintptr_t a, T* out) {  // like Rd, but tells a failed read from a real 0
+    SIZE_T got = 0;
+    return a >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(a), out, sizeof(T), &got) && got == sizeof(T);
 }
 bool WriteInt(std::uintptr_t a, std::int32_t v) {
     SIZE_T done = 0;
@@ -1384,6 +2239,7 @@ int Keep(std::uintptr_t at, std::uint32_t want) {
     if (known && now != known->ours && now != known->original) return 0;  // someone else changed it: leave it
     if (!WriteInt(at, static_cast<std::int32_t>(want))) return 0;
     if (!known) g_scaled.push_back({at, original, want});
+    else known->ours = want;  // v0.18: a new strength level writes a known value again; `original` stays the game's
     return 1;
 }
 
@@ -1422,15 +2278,81 @@ std::uint8_t ClassOf(std::uint32_t weapon, std::uint32_t* group) {
     return kOther;
 }
 
+// v0.16.2 table dump as key=value (for werkzeug\log-auswerten.py). Read only; a failed read prints "unbekannt".
+const char* ByteText(std::uintptr_t at) {
+    static char buf[4][12];
+    static int n = 0;
+    char* b = buf[n++ % 4];
+    std::uint8_t v = 0;
+    if (RdOk(at, &v)) std::snprintf(b, 12, "%u", v);
+    else std::snprintf(b, 12, "unbekannt");
+    return b;
+}
+const char* FloatText(std::uintptr_t at) {
+    static char buf[4][24];
+    static int n = 0;
+    char* b = buf[n++ % 4];
+    float v = 0;
+    if (RdOk(at, &v)) std::snprintf(b, 24, "%.4f", static_cast<double>(v));
+    else std::snprintf(b, 24, "unbekannt");
+    return b;
+}
+// The stages of one gore table GD: lists with "/" between the stages, weakest first (at most 6 are printed, "stufen="
+// is the real number). grenze / chance / zuwachs = what stands in the table now (with our factors), *_original = the
+// game's values (what stood there before the mod wrote).
+void StageLists(std::uintptr_t gd, char* out, std::size_t cap) {
+    std::uint32_t count = 0;
+    std::uintptr_t stages = 0;
+    if (!gd || !RdOk(gd + 0x1C, &count) || !RdOk(gd + 0x20, &stages) || count > 64 || (count && !stages)) {
+        std::snprintf(out, cap, "stufen=unbekannt");
+        return;
+    }
+    char col[6][72] = {};
+    int len[6] = {};
+    const std::uint32_t shown = count < 6 ? count : 6;
+    for (std::uint32_t i = 0; i < shown; ++i) {
+        const std::uintptr_t s = stages + 12ull * i;
+        std::uint32_t orig[3] = {}, cur[3] = {};
+        for (int k = 0; k < 3; ++k) cur[k] = Current(s + 4ull * static_cast<unsigned>(k), &orig[k]);
+        for (int k = 0; k < 6; ++k) {
+            const std::uint32_t bits = k < 3 ? cur[k] : orig[k - 3];
+            const std::size_t room = sizeof(col[k]) - static_cast<std::size_t>(len[k]);
+            if (room < 14) continue;
+            float v = 0;
+            std::memcpy(&v, &bits, 4);
+            if (k % 3 == 2) len[k] += std::snprintf(col[k] + len[k], room, "%s%d", i ? "/" : "", static_cast<std::int32_t>(bits));
+            else if (k % 3 == 1) len[k] += std::snprintf(col[k] + len[k], room, "%s%.4f", i ? "/" : "", static_cast<double>(v));
+            else len[k] += std::snprintf(col[k] + len[k], room, "%s%.6g", i ? "/" : "", static_cast<double>(v));
+        }
+    }
+    for (int k = 0; k < 6; ++k)
+        if (!len[k]) std::snprintf(col[k], sizeof(col[k]), "-");
+    std::snprintf(out, cap, "stufen=%u grenze=%s chance=%s zuwachs=%s grenze_original=%s chance_original=%s zuwachs_original=%s", count,
+                  col[0], col[1], col[2], col[3], col[4], col[5]);
+}
+
+bool g_hitLogged = false;  // v0.17: the lines "treffer-tabelle" were written
+int g_hitTablesSet = 0;
+// v0.18, for the strength keys: what the last complete pass left in the game. gain = first stage, read back.
+struct StrTable { std::uint32_t table; int group; std::int32_t gain; };  // group = index into g_hitCfg.groups, -1 = none
+std::vector<StrTable> g_strTables;
+std::vector<std::pair<std::uint32_t, int>> g_strWeapons;  // weapon hash (first variant) -> group index
+int g_strWritten = 0;      // tables that got at least one new value in the last pass
+bool g_strPassOk = false;  // a pass read both stores since the level was set
 // One pass: which classes use each table, then scale the gains of single-class tables. dump=true logs everything.
 int ApplyGoreFactors(bool dump) {
     if (!g_goreGlobal) return 0;
-    struct Users { std::uintptr_t gd; std::uint8_t use = 0; int weapons = 0; };
+    struct Users { std::uintptr_t gd; std::uint8_t use = 0; int weapons = 0; bool blast = false; int forced = 0; bool conflict = false; };
     std::vector<Users> users;
+    // v0.16.2: one row per weapon variant, written as "waffe-kv" after the tables were read
+    struct DumpRow { std::uint32_t weapon, variant, group, type; std::uint8_t cls; std::uintptr_t gd; bool flagKnown; std::uint8_t flag; };
+    std::vector<DumpRow> rows;
+    struct HitVar { std::uintptr_t gd; std::uint32_t weapon, variant; bool first; };  // v0.17: for the list of the hit cave
+    std::vector<HitVar> hitVars;
     auto userOf = [&](std::uintptr_t gd) -> Users& {
         for (Users& u : users)
             if (u.gd == gd) return u;
-        users.push_back({gd, 0, 0});
+        users.push_back({gd, 0, 0, false, 0, false});
         return users.back();
     };
     int weapons = 0;
@@ -1449,19 +2371,38 @@ int ApplyGoreFactors(bool dump) {
             // damage type 7 = explosion: all 12 variants of the shared table 4EE33BD6 have it, among them the grenade
             // C24E18BF (group_thrown) and 27F25C0E (cause of the multi-deaths in the v0.1 log). Test v0.5.0 log, 21:16.
             const std::uint8_t cls = Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C) == kDamageExplosion ? kBoom : groupCls;
-            if (dump)
+            if (dump) {
                 // v0.14: glied_ansatz = flag 0x40 at [[W+0x30]+0x10]+0x16E, what 0x1426E03E0 tests (12. Lesung): 0 = the game
                 // strips pieces 5/8/11/14 from this blast-class weapon unless explosion_ansatz is on. Read only.
                 Log("waffe %08X variante %08X gruppe=%08X art=%u tabelle=%08X glied_ansatz=%u", hash, Rd<std::uint32_t>(w + 0x20), group,
                     Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C), gd ? Rd<std::uint32_t>(gd + 8) : 0u,
                     (Rd<std::uint8_t>(Rd<std::uintptr_t>(Rd<std::uintptr_t>(w + 0x30) + 0x10) + 0x16E) & 0x40u) >> 6);
+                // v0.16.2: the whole flag byte, read with a check at every step (a failed read = "unbekannt", not 0)
+                DumpRow r{hash, Rd<std::uint32_t>(w + 0x20), group, Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C), cls, gd, false, 0};
+                std::uintptr_t wx = 0, wd = 0;
+                r.flagKnown = w && RdOk(w + 0x30, &wx) && wx && RdOk(wx + 0x10, &wd) && wd && RdOk(wd + 0x16E, &r.flag);
+                rows.push_back(r);
+            }
             if (!gd) continue;
             Users& u = userOf(gd);
             u.use |= cls;
             ++u.weapons;
+            // v0.17: a table that a damage-type-7 weapon uses stays with v0.14; a [wucht_waffe] line counts for the whole table
+            if (Rd<std::uint32_t>(Rd<std::uintptr_t>(w + 0x10) + 0x1C) == kDamageExplosion) u.blast = true;
+            if (g_hitOn) hitVars.push_back({gd, hash, Rd<std::uint32_t>(w + 0x20), i == 0});
+            if (g_hitOn)
+                for (const auto& forced : g_hitCfg.weapons)
+                    if (forced.first == hash) {
+                        if (u.forced && u.forced != forced.second) u.conflict = true;  // two weapons, two values, one table
+                        else u.forced = forced.second;
+                    }
         }
     });
     int tables = 0, scaledNow = 0;
+    int hitTables = 0, hitChanged = 0, hitVariants = 0, hitBlast = 0, hitNoGain = 0, hitConflict = 0;  // v0.17, for the start line
+    std::vector<StrTable> strTables;  // v0.18
+    std::vector<std::pair<std::uint32_t, int>> strWeapons;
+    int hitWritten = 0;
     const bool okG = ForEachEntry(g_goreGlobal, kTypeGore, [&](std::uintptr_t e) {
         const auto gd = Rd<std::uintptr_t>(e + 0x10);
         if (!gd) return;
@@ -1469,14 +2410,36 @@ int ApplyGoreFactors(bool dump) {
         const auto name = Rd<std::uint32_t>(gd + 8);
         const auto count = Rd<std::uint32_t>(gd + 0x1C);
         const auto stages = Rd<std::uintptr_t>(gd + 0x20);
-        Users none{gd, 0, 0};
+        Users none{gd, 0, 0, false, 0, false};
         const Users* u = &none;
         for (const Users& x : users)
             if (x.gd == gd) u = &x;
-        const float factor = u->use == kBoom ? g_set.boomFactor : u->use == kGun ? g_set.bulletFactor : 1.0f;
-        const bool openTop = (u->use == kBoom && g_set.openTopBoom) || (u->use == kGun && g_set.openTopGun);
+        // v0.17 hit table: points per counting event for the first stage of this table (0 = the table is not ours)
+        int eventGain = 0;
+        std::int32_t firstGain = 0;
+        if (g_hitOn && okW) {  // only with the weapon list read: it tells which tables belong to blast weapons
+            if (u->conflict) ++hitConflict;
+            eventGain = HitEventGain(g_hitCfg, name, u->conflict ? 0 : u->forced);
+            std::uint32_t firstOrig = 0;
+            if (count && stages) Current(stages + 8, &firstOrig);
+            firstGain = static_cast<std::int32_t>(firstOrig);
+            if (eventGain && u->blast) eventGain = 0, ++hitBlast;          // explosion tables stay exactly as v0.14 set them
+            else if (eventGain && firstGain <= 0) eventGain = 0, ++hitNoGain;  // no stage or gain 0: nothing to scale
+        }
+        // v0.17: a table the hit table sets is a gun table. The machine guns (group "heavy", damage type 4) were in the
+        // explosion class since v0.5; with a value in treffer-tabelle.ini their table gets neither gore_explosion nor
+        // explosion_reichweite / explosion_chance any more (limits and chances stay the game's). Never a table of a
+        // damage-type-7 weapon: eventGain is 0 for those (above).
+        const bool asGun = eventGain && u->use == kBoom;
+        const std::uint8_t cls = asGun ? static_cast<std::uint8_t>(kGun) : u->use;
+        const float factor = cls == kBoom ? g_set.boomFactor : cls == kGun ? g_set.bulletFactor : 1.0f;
+        const bool openTop = (cls == kBoom && g_set.openTopBoom) || (cls == kGun && g_set.openTopGun);
+        char hitNew[96] = {}, hitOld[96] = {};
+        int hitLen = 0, hitOldLen = 0;
+        bool hitDiffers = false;
         char text[600];
         int len = 0;
+        const int scaledBefore = scaledNow;
         std::int32_t strongest = 0;  // explosions: a stronger blast never gives less gore than a weaker one
         for (std::uint32_t i = 0; i < count && i < 16 && stages; ++i) {
             const std::uintptr_t s = stages + 12ull * i;
@@ -1485,14 +2448,22 @@ int ApplyGoreFactors(bool dump) {
             Current(s, &limitOrig);
             const std::int32_t origGain = static_cast<std::int32_t>(gainOrig);
             std::int32_t base = origGain;
-            if (u->use == kBoom && g_set.openTopBoom) base = strongest = origGain > strongest ? origGain : strongest;
-            const auto wantGain = static_cast<std::int32_t>(base * factor + 0.5f);
-            if (wantGain != origGain) scaledNow += Keep(s + 8, static_cast<std::uint32_t>(wantGain));
+            if (cls == kBoom && g_set.openTopBoom) base = strongest = origGain > strongest ? origGain : strongest;
+            auto wantGain = static_cast<std::int32_t>(base * factor + 0.5f);
+            if (eventGain) {  // v0.17: Kevin's points instead of the factor; further stages keep the game's ratio
+                wantGain = HitStageGain(g_hitCfg, eventGain, firstGain, origGain);
+                hitDiffers = hitDiffers || wantGain != origGain;
+                if (hitLen < 80) hitLen += std::snprintf(hitNew + hitLen, sizeof(hitNew) - static_cast<std::size_t>(hitLen), "%s%d", i ? "/" : "", wantGain);
+                if (hitOldLen < 80)
+                    hitOldLen += std::snprintf(hitOld + hitOldLen, sizeof(hitOld) - static_cast<std::size_t>(hitOldLen), "%s%d", i ? "/" : "", origGain);
+            }
+            // v0.18: a hit-table value is also written when it equals the game's - a strength level may have left another one
+            if (wantGain != origGain || eventGain) scaledNow += Keep(s + 8, static_cast<std::uint32_t>(wantGain));
             float limit = 0;
             std::memcpy(&limit, &limitOrig, 4);
             if (openTop && i + 1 == count) scaledNow += Keep(s, Bits(1.0e9f));  // top stage: no damage is "too strong" for gore
-            else if (u->use == kBoom && g_set.boomRange != 1.0f) scaledNow += Keep(s, Bits(limit * g_set.boomRange));
-            if (u->use == kBoom && g_set.boomChance != 1.0f) {  // chance x factor, at most 1.0
+            else if (cls == kBoom && g_set.boomRange != 1.0f) scaledNow += Keep(s, Bits(limit * g_set.boomRange));
+            if (cls == kBoom && g_set.boomChance != 1.0f) {  // chance x factor, at most 1.0
                 std::uint32_t chanceOrig = 0;
                 Current(s + 4, &chanceOrig);
                 float chance = 0;
@@ -1504,11 +2475,71 @@ int ApplyGoreFactors(bool dump) {
                 len += std::snprintf(text + len, sizeof(text) - len, " [%.0f%s %.2f %d%s]", limit, openTop && i + 1 == count ? "+" : "",
                                      Rd<float>(s + 4), origGain, Rd<std::int32_t>(s + 8) != origGain ? "*" : "");
             (void)gain0;
-        }        if (dump)
-            Log("tabelle %08X waffen=%d klasse=%s alle_teile=%u faktor=%.1f stufen(grenze chance zuwachs):%s", name, u->weapons,
-                u->use == kBoom ? "explosion" : u->use == kGun ? "kugel" : u->use == 0 ? "-" : "gemischt", Rd<std::uint8_t>(gd + 0xC),
-                factor, len ? text : " -");
+        }
+        if (eventGain) {
+            ++hitTables, hitVariants += u->weapons, hitChanged += hitDiffers ? 1 : 0;
+            int groupIndex = -1;  // v0.18: what the box of the strength keys shows
+            if (const HitGroup* g = HitGroupOfTable(g_hitCfg, name)) groupIndex = static_cast<int>(g - g_hitCfg.groups.data());
+            strTables.push_back({name, groupIndex, Rd<std::int32_t>(stages + 8)});
+            if (scaledNow != scaledBefore) ++hitWritten;
+            for (const HitVar& v : hitVars)
+                if (v.gd == gd) {
+                    HitKeyAdd(v.weapon, v.variant);
+                    if (v.first) HitKeyAdd(v.weapon, 0);  // the game takes the first variant when E+0x78 is 0 (0x1452F711A)
+                    if (v.first) strWeapons.push_back({v.weapon, groupIndex});
+                }
+            if (!g_hitLogged) {
+                const HitGroup* g = HitGroupOfTable(g_hitCfg, name);
+                Log("treffer-tabelle-zeile tabelle=%08X gruppe=%s wucht=%d ereignisse_je_schuss=%d je_ereignis=%d zuwachs=%s original=%s "
+                    "waffen=%d quelle=%s als_kugelwaffe=%d staerke=%d%%",
+                    name, g ? g->name.c_str() : "-", u->forced ? u->forced : g ? g->force : 0, g ? g->perShot : 1, eventGain, hitNew, hitOld,
+                    u->weapons, u->forced ? "wucht_waffe" : "wucht_gruppe", asGun ? 1 : 0, g_hitCfg.percent);
+            }
+        }
+        if (dump) {
+            const char* use = cls == kBoom ? "explosion" : cls == kGun ? "kugel" : cls == 0 ? "-" : "gemischt";
+            Log("tabelle %08X waffen=%d klasse=%s alle_teile=%u faktor=%.1f stufen(grenze chance zuwachs):%s", name, u->weapons, use,
+                Rd<std::uint8_t>(gd + 0xC), factor, len ? text : " -");
+            // v0.16.2: the same table as key=value, with GD+0x10 = head chance of the game's second head way (0x141E47A7D)
+            char kv[600];
+            StageLists(gd, kv, sizeof(kv));
+            Log("tabelle-kv tabelle=%08X waffen=%d klasse=%s alle_teile=%s kopf_chance=%s faktor=%.1f %s", name, u->weapons, use,
+                ByteText(gd + 0xC), FloatText(gd + 0x10), factor, kv);
+        }
     });
+    // v0.16.2: one machine-readable line per weapon variant (only once both stores were readable, so no line twice)
+    if (dump && okW && okG)
+        for (const DumpRow& r : rows) {
+            char flag[80], kv[600];
+            if (r.flagKnown)
+                std::snprintf(flag, sizeof(flag), "kz=0x%02X kz08=%u kz10=%u kz20=%u kz40=%u", r.flag, (r.flag >> 3) & 1u, (r.flag >> 4) & 1u,
+                              (r.flag >> 5) & 1u, (r.flag >> 6) & 1u);
+            else std::snprintf(flag, sizeof(flag), "kz=unbekannt kz08=unbekannt kz10=unbekannt kz20=unbekannt kz40=unbekannt");
+            if (r.gd) StageLists(r.gd, kv, sizeof(kv));
+            else std::snprintf(kv, sizeof(kv), "stufen=0");
+            std::uint32_t table = 0;
+            const bool tableOk = r.gd && RdOk(r.gd + 8, &table);
+            char tableText[16];
+            if (tableOk) std::snprintf(tableText, sizeof(tableText), "%08X", table);
+            else std::snprintf(tableText, sizeof(tableText), "%s", r.gd ? "unbekannt" : "keine");
+            Log("waffe-kv waffe=%08X variante=%08X gruppe=%08X art=%u klasse=%s tabelle=%s %s alle_teile=%s kopf_chance=%s %s", r.weapon,
+                r.variant, r.group, r.type, r.cls == kBoom ? "explosion" : r.cls == kGun ? "kugel" : "andere", tableText, flag,
+                r.gd ? ByteText(r.gd + 0xC) : "unbekannt", r.gd ? FloatText(r.gd + 0x10) : "unbekannt", kv);
+        }
+    if (g_hitOn && okW && okG && !g_hitLogged) {  // v0.17: once, at the first pass that could read both stores
+        g_hitLogged = true;
+        g_hitTablesSet = hitTables;
+        Log("treffer-tabelle: an, %d tabellen gesetzt (%d davon mit neuem wert), %d waffen-varianten, nicht gesetzt: "
+            "explosions-tabelle=%d ohne_zuwachs=%d; %u gruppen, %u tabellen-zeilen, %u waffen-zeilen in der ini",
+            hitTables, hitChanged, hitVariants, hitBlast, hitNoGain, static_cast<unsigned>(g_hitCfg.groups.size()),
+            static_cast<unsigned>(g_hitCfg.tables.size()), static_cast<unsigned>(g_hitCfg.weapons.size()));
+        if (hitConflict)
+            Log("treffer-tabelle: FEHLER %d tabelle(n) mit zwei verschiedenen werten in [wucht_waffe] - diese zeilen gelten nicht, es "
+                "bleibt der wert der gruppe",
+                hitConflict);
+    }
+    if (g_hitOn && okW && okG) SyncHitList();
+    if (g_hitOn && okW && okG) g_strTables.swap(strTables), g_strWeapons.swap(strWeapons), g_strWritten = hitWritten, g_strPassOk = true;
     if (dump || scaledNow)
         Log("gore-tabellen: waffen=%d (%s) tabellen=%d (%s) geaendert=%d (explosion x%.1f, kugeln x%.1f)", weapons,
             okW ? "ok" : "FEHLT", tables, okG ? "ok" : "FEHLT", scaledNow, g_set.boomFactor, g_set.bulletFactor);
@@ -1531,6 +2562,164 @@ void RestoreGoreFactors() {
     g_scaled.clear();
 }
 
+
+// ---------------------------------------------------------------- limit watch (v0.16.2, read only)
+// The gore decision compares a limb counter with one of two int32 (recherche-treffer.md "Frage 1"):
+//   1426D87B2  add ebx,-5 ; lea rcx,[0x1477B1670] ; lea rdx,[0x1477B1678] ; cmp ebx,2 ; cmovb rdx,rcx ; ... cmp eax,[rdx]
+// index 5/6 (head) -> 0x1477B1670, index 0-4 (limbs, torso) -> 0x1477B1678. The game fills both once, at the first hit
+// that gets there (tunables 0xBC5858FB / 0xBD9934FF, default 100); the guards stand 4 bytes behind each value. The
+// signature starts behind the two gs: instructions of that init and holds none (1 hit in the exe, 15.12.2026).
+// Nothing is written. Signature not found or addresses not 8 apart -> "unbekannt".
+constexpr const char* kSigThreshold =
+    "83 C3 FB 48 8D 0D ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 83 FB 02 48 0F 42 D1 41 8A 4F 0C 3B 02 0F 93 C0 80 E1 FE 08 C1";
+std::uintptr_t g_thrHead = 0, g_thrLimb = 0;  // 0 = unknown
+struct Thresholds {
+    bool known = false;
+    std::int32_t head = 0, limb = 0;
+    std::uint32_t headGuard = 0, limbGuard = 0;
+};
+Thresholds g_thrLast;
+Thresholds ReadThresholds() {
+    Thresholds t;
+    t.known = g_thrHead && RdOk(g_thrHead, &t.head) && RdOk(g_thrHead + 4, &t.headGuard) && RdOk(g_thrLimb, &t.limb) &&
+              RdOk(g_thrLimb + 4, &t.limbGuard);
+    return t;
+}
+const char* ThresholdText(const Thresholds& t) {
+    static char buf[2][120];
+    static int n = 0;
+    char* b = buf[n++ % 2];
+    if (!t.known) std::snprintf(b, 120, "kopf=unbekannt kopf_waechter=unbekannt glieder=unbekannt glieder_waechter=unbekannt");
+    else std::snprintf(b, 120, "kopf=%d kopf_waechter=0x%X glieder=%d glieder_waechter=0x%X", t.head, t.headGuard, t.limb, t.limbGuard);
+    return b;
+}
+void ResolveThresholds() {
+    std::uint8_t* hit = nullptr;
+    const int n = FindSig(kSigThreshold, &hit);
+    if (n != 1) return Log("schwellen: %s (signatur %d mal gefunden, erwartet 1)", ThresholdText(Thresholds{}), n);
+    const auto head = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 6, 4));   // lea rcx, [rip+x]
+    const auto limb = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 13, 4));  // lea rdx, [rip+x]
+    if (limb != head + 8)
+        return Log("schwellen: %s (adressen unerwartet: %ls+0x%llX / +0x%llX, erwartet 8 byte abstand)", ThresholdText(Thresholds{}),
+                   g_mod.name, static_cast<unsigned long long>(head - reinterpret_cast<std::uintptr_t>(g_mod.base)),
+                   static_cast<unsigned long long>(limb - reinterpret_cast<std::uintptr_t>(g_mod.base)));
+    g_thrHead = head;
+    g_thrLimb = limb;
+    g_thrLast = ReadThresholds();
+    Log("schwellen: %s adresse_kopf=%ls+0x%llX adresse_glieder=%ls+0x%llX leser=%ls+0x%llX (kopf = zaehler 5/6, glieder = "
+        "zaehler 0-4; waechter 0 = vom spiel noch nicht gesetzt, dann kommt spaeter schwellen-wechsel)",
+        ThresholdText(g_thrLast), g_mod.name, static_cast<unsigned long long>(head - reinterpret_cast<std::uintptr_t>(g_mod.base)),
+        g_mod.name, static_cast<unsigned long long>(limb - reinterpret_cast<std::uintptr_t>(g_mod.base)), g_mod.name,
+        static_cast<unsigned long long>(hit - g_mod.base));
+}
+void WatchThresholds(std::uint32_t now) {  // once a second: one line when a value or a guard changed
+    static std::uint32_t last = 0;
+    if (!g_thrHead || now - last < 1000) return;
+    last = now;
+    const Thresholds t = ReadThresholds();
+    if (t.known == g_thrLast.known && t.head == g_thrLast.head && t.limb == g_thrLast.limb && t.headGuard == g_thrLast.headGuard &&
+        t.limbGuard == g_thrLast.limbGuard)
+        return;
+    Log("schwellen-wechsel: %s (vorher: %s)", ThresholdText(t), ThresholdText(g_thrLast));
+    g_thrLast = t;
+}
+
+// ---------------------------------------------------------------- limb limit for the hit table (v0.17, ini treffer_schwelle)
+// The cave at 0x1426D8BD1 can only judge a piece the game has put into the mask, and the game puts the hit piece in
+// only when its roll is won; the roll is sure (p = 1.0) once the limb counter has reached the int32 at 0x1477B1678
+// (0x1426D87CE `cmp eax,[rdx] ; setae` -> H+0xC bit 0 -> 0x1426D8952). With the game's 100, a fracture at 40 points or a
+// hand at 80 would come by the table's chance only. So the plugin lowers that one int32 to the smallest limit the cave
+// acts on [eigene Loesung, the proposal of recherche-treffer.md "Schritt 1"]. Read 15.12.2026 (17. Lesung):
+//   - the value has ONE reader (0x1426D87BC / 0x1426D87CE) and ONE writer, the one-time init 0x1426D9D28:
+//     _Init_thread_header(guard) ; cmp guard,-1 ; jne skip ; value = tunable 0xBD9934FF or 100 ; mov [value],eax ;
+//     _Init_thread_footer(guard). Guard 0 = not yet run, -1 = running, anything else = done (log 15.12.: 0x8000029A).
+//   - so the write waits until the guard is neither 0 nor -1; after that the game never writes the value again.
+// Only lowered, never raised; a value that is neither the game's nor ours is left alone; back on unload.
+// What else changes (price, in STAND.md): the same int32 also serves counter 4 (torso), and "counter >= limit" makes the
+// roll sure for every weapon that counts - a won roll is the way into the game's head branch (0x1426D89D2) earlier than
+// with 100. treffer_schwelle=0 leaves the int32 alone (then stages below 100 points come by chance only).
+std::int32_t g_thrWant = 0, g_thrGame = 0;  // want 0 = nothing to do
+bool g_thrOurs = false;
+void KeepLimbThreshold(std::uint32_t now) {
+    static std::uint32_t last = 0;
+    if (!g_thrWant || !g_thrLimb || (last && now - last < 250)) return;
+    last = now ? now : 1;
+    std::int32_t value = 0;
+    std::uint32_t guard = 0;
+    if (!RdOk(g_thrLimb, &value) || !RdOk(g_thrLimb + 4, &guard)) return;
+    if (guard == 0 || guard == 0xFFFFFFFFu) return;  // the game's init has not run (or runs right now): it would overwrite us
+    if (g_thrOurs) {
+        if (value == g_thrWant) return;
+        Log("treffer-schwelle: der wert ist jetzt %d (nicht mehr unsere %d) - jemand anders hat ihn geaendert, wir lassen ihn", value, g_thrWant);
+        g_thrOurs = false, g_thrWant = 0;
+        return;
+    }
+    if (value < 1 || value > 100000) {
+        Log("treffer-schwelle: FEHLER die spiel-schwelle liest sich als %d - nichts geaendert", value);
+        g_thrWant = 0;
+        return;
+    }
+    if (value <= g_thrWant) {
+        Log("treffer-schwelle: spiel-schwelle %d liegt schon auf oder unter der kleinsten grenze %d - nichts geaendert", value, g_thrWant);
+        g_thrWant = 0;
+        return;
+    }
+    if (!WriteInt(g_thrLimb, g_thrWant)) {
+        Log("treffer-schwelle: FEHLER schreiben nicht moeglich (%lu) - nichts geaendert", GetLastError());
+        g_thrWant = 0;
+        return;
+    }
+    g_thrGame = value, g_thrOurs = true;
+    Log("treffer-schwelle: glieder-schwelle des spiels %d -> %d (kleinste grenze der treffer-tabelle), waechter 0x%X, gelesen %d", value,
+        g_thrWant, guard, Rd<std::int32_t>(g_thrLimb));
+}
+void RestoreLimbThreshold() {
+    if (g_thrOurs && Rd<std::int32_t>(g_thrLimb) == g_thrWant) WriteInt(g_thrLimb, g_thrGame);  // only if still ours
+    g_thrOurs = false, g_thrWant = 0;
+}
+// ---------------------------------------------------------------- head limit (v0.17.1, ini kopf_schwelle)
+// Same building block as the limb limit above, for the int32 at 0x1477B1670 (guard +4): counters 5 and 6 (head) are
+// compared with it only (recherche-treffer.md "Frage 5", way "fest nach Zahl"). Head hits until the head way is sure =
+// limit / gain of the weapon's table, rounded up. Only lowered, never raised; back on unload. [eigene Loesung]
+std::int32_t g_headWant = 0, g_headGame = 0;  // want 0 = nothing to do
+bool g_headOurs = false;
+void KeepHeadThreshold(std::uint32_t now) {
+    static std::uint32_t last = 0;
+    if (!g_headWant || !g_thrHead || (last && now - last < 250)) return;
+    last = now ? now : 1;
+    std::int32_t value = 0;
+    std::uint32_t guard = 0;
+    if (!RdOk(g_thrHead, &value) || !RdOk(g_thrHead + 4, &guard)) return;
+    if (guard == 0 || guard == 0xFFFFFFFFu) return;  // the game's init has not run (or runs right now): it would overwrite us
+    if (g_headOurs) {
+        if (value == g_headWant) return;
+        Log("kopf-schwelle: der wert ist jetzt %d (nicht mehr unsere %d) - jemand anders hat ihn geaendert, wir lassen ihn", value, g_headWant);
+        g_headOurs = false, g_headWant = 0;
+        return;
+    }
+    if (value < 1 || value > 100000) {
+        Log("kopf-schwelle: FEHLER die spiel-schwelle liest sich als %d - nichts geaendert", value);
+        g_headWant = 0;
+        return;
+    }
+    if (value <= g_headWant) {
+        Log("kopf-schwelle: spiel-schwelle %d liegt schon auf oder unter dem ziel %d - nichts geaendert", value, g_headWant);
+        g_headWant = 0;
+        return;
+    }
+    if (!WriteInt(g_thrHead, g_headWant)) {
+        Log("kopf-schwelle: FEHLER schreiben nicht moeglich (%lu) - nichts geaendert", GetLastError());
+        g_headWant = 0;
+        return;
+    }
+    g_headGame = value, g_headOurs = true;
+    Log("kopf-schwelle: kopf-schwelle des spiels %d -> %d ([grenzen] kopf der treffer-tabelle), waechter 0x%X, gelesen %d", value,
+        g_headWant, guard, Rd<std::int32_t>(g_thrHead));
+}
+void RestoreHeadThreshold() {
+    if (g_headOurs && Rd<std::int32_t>(g_thrHead) == g_headWant) WriteInt(g_thrHead, g_headGame);  // only if still ours
+    g_headOurs = false, g_headWant = 0;
+}
 
 // ---------------------------------------------------------------- measurement (ini log=1)
 std::uint32_t NowMs() {
@@ -1555,6 +2744,302 @@ std::uint32_t CurrentWeapon(const Ref& p) {
     alignas(16) std::uint64_t out[2] = {};
     N::GET_CURRENT_PED_WEAPON(p, reinterpret_cast<std::uint64_t>(out), 0, false);
     return static_cast<std::uint32_t>(out[0]);
+}
+
+// ---------------------------------------------------------------- strength keys (v0.18, ini staerke_tasten)
+// Kevin 15.12.2026: one switch for all guns - more or fewer hits until a part is off - and a box that shows how many
+// shots each weapon group needs. [eigene Loesung] built from blocks that ran in the game (header, "Strength keys v0.18"):
+//   level     one of kStrLevels (percent). It multiplies the force of every group that has a number (HitEventGain);
+//             limits, the game's two limits and the "unveraendert" groups stay. A change calls ApplyGoreFactors - the
+//             function of the start - once; Keep() writes the new values and leaves Scaled.original (the game's) alone.
+//   keys      first press of either key only shows the box; presses while it shows change the level. The key callback
+//             runs on the window thread and only counts presses in atomics; the script drains them once per frame.
+//   box       built into a draw list only when something changed (level, weapon in hand, fade), submitted per frame
+//             while it shows. Nothing is read from the game per frame: the numbers come from the last table pass.
+//   file      <game>\shvi\better-gore-staerke.txt holds the percent; missing or unreadable = 100.
+constexpr std::uint32_t kStrShowMs = 6000, kStrFadeMs = 300, kStrWeaponMs = 250;
+std::atomic<std::uint32_t> g_strVk[2];  // [0] staerker, [1] schwaecher; 0 = off. Set once, before g_strOn.
+std::atomic<int> g_strPress[2];
+std::atomic<bool> g_strDown[2];
+bool g_strKeyboard = false;  // keyboard_register took the callback (shvi_plugin_load)
+// Window thread (shvi.h:120-124): no natives, no log. Key repeat arrives as more downs -> only a down that was up counts.
+void StrengthOnKey(std::uint32_t vk, int isDown, void*) {
+    for (int k = 0; k < 2; ++k) {
+        if (!vk || vk != g_strVk[k].load(std::memory_order_relaxed)) continue;
+        const bool down = isDown != 0;
+        if (g_strDown[k].exchange(down, std::memory_order_relaxed) != down && down) g_strPress[k].fetch_add(1, std::memory_order_relaxed);
+    }
+}
+bool ForegroundIsGame() {  // the pattern of the trainer's input.cpp:319-325
+    const HWND w = GetForegroundWindow();
+    if (!w) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+bool g_strOn = false;
+int g_strLevel = kStrLevelDefault;  // index into kStrLevels
+std::string g_strFile;
+bool g_strVisible = false, g_strDirty = true, g_strRowsDue = false, g_strNatives = false;
+std::uint32_t g_strShowUntil = 0, g_strWeaponMs = 0;
+int g_strChanges = 0, g_strShown = 0, g_strHandGroup = -1;
+float g_strAspect = 16.0f / 9.0f;
+shvi::ui::DrawList g_strList;
+shvi::vi::EngineBackend g_strBackend;
+
+const char* KeyName(std::uint32_t vk) {
+    static char buf[2][8];
+    static int n = 0;
+    char* b = buf[n++ % 2];
+    if (vk >= 0x70 && vk <= 0x7B) std::snprintf(b, 8, "F%u", vk - 0x6F);
+    else std::snprintf(b, 8, "aus");
+    return b;
+}
+// The rows of the box, in the order of treffer-tabelle.ini. German names for the groups of the ini of 15.12.2026; a group
+// Kevin adds later shows under its ini name. Groups without a number show only when they are one of the eleven.
+struct StrRow {
+    int group = -1;
+    std::string label;
+    bool set = false, real = false;  // set: the group has a number; real: the points were read back from the game
+    HitShotRow s;
+};
+constexpr const char* const kStrNames[11][2] = {
+    {"pistole", "Pistole"},
+    {"pistole_schwer", "Schwere Pistole"},
+    {"revolver", "Revolver"},
+    {"mp", "MP"},
+    {"sturmgewehr", "Sturmgewehr"},
+    {"dmr", "Gewehr halbautomatisch"},
+    {"schrot", "Schrotflinte"},
+    {"schrot_zweitmunition", "Schrot Zweitmunition"},
+    {"scharfschuetze", "Scharfschütze"},
+    {"anti_material", "Anti-Material"},
+    {"mg", "MG"}};
+std::vector<StrRow> StrengthRows() {
+    std::vector<StrRow> rows;
+    // the game's two limits as they stand: lowered (or about to be) = our target, else the game's 100
+    const int headLimit = g_headWant > 0 ? g_headWant : 100, limbFloor = g_thrWant > 0 ? g_thrWant : 100;
+    for (std::size_t i = 0; i < g_hitCfg.groups.size() && rows.size() < 14; ++i) {
+        const HitGroup& g = g_hitCfg.groups[i];
+        StrRow r;
+        r.group = static_cast<int>(i);
+        for (const auto& nm : kStrNames)
+            if (g.name == nm[0]) r.label = nm[1];
+        r.set = !g.keep && g.force > 0;
+        if (r.label.empty() && !r.set) continue;  // explosiv, nahkampf, ohne_zuwachs: never touched, no row
+        if (r.label.empty()) r.label = g.name;
+        if (r.set) {
+            std::int32_t gain = 0;  // two tables of one group hold the same value; if not, the weaker one counts
+            for (const StrTable& t : g_strTables)
+                if (t.group == r.group && t.gain > 0 && (!gain || t.gain < gain)) gain = t.gain;
+            r.real = g_strPassOk && gain > 0;
+            r.s = HitShotsOf(g_hitCfg, g_hitLim, g, r.real ? gain : 0, headLimit, limbFloor);
+        }
+        rows.push_back(r);
+    }
+    return rows;
+}
+void StrengthLogRows() {
+    for (const StrRow& r : StrengthRows())
+        if (r.set)
+            Log("staerke-zeile gruppe=%s wucht=%d je_ereignis=%d ereignisse_je_schuss=%d kopf=%d hand=%d fuss=%d unterschenkel=%d "
+                "oberschenkel=%d quelle=%s stufe=%d%%",
+                g_hitCfg.groups[static_cast<std::size_t>(r.group)].name.c_str(), r.s.force, r.s.eventGain, r.s.perShot, r.s.shots[0],
+                r.s.shots[1], r.s.shots[2], r.s.shots[3], r.s.shots[4], r.real ? "tabelle" : "rechnung", g_hitCfg.percent);
+}
+int StrengthLoad(const std::string& path) {  // index into kStrLevels
+    std::ifstream f(path);
+    if (!f) return kStrLevelDefault;  // no file yet: 100 %
+    std::string text;
+    std::getline(f, text);
+    const int v = std::atoi(text.c_str());
+    for (int i = 0; i < kStrLevelCount; ++i)
+        if (kStrLevels[i] == v) return i;
+    Log("staerke: FEHLER datei better-gore-staerke.txt nicht lesbar (\"%.20s\", erlaubt: 25 50 75 100 150 200 300 400) - 100%%", text.c_str());
+    return kStrLevelDefault;
+}
+void StrengthSave() {
+    std::ofstream f(g_strFile, std::ios::trunc);
+    if (f) f << kStrLevels[g_strLevel] << "\n";
+    if (!f) Log("staerke: FEHLER datei %s nicht schreibbar - die stufe gilt nur bis zum beenden", g_strFile.c_str());
+}
+// One table pass with the new level - the function of the start and of the 30-s check, nothing else writes.
+void StrengthSet(int level, std::uint32_t now) {
+    const int before = kStrLevels[g_strLevel];
+    g_strLevel = level;
+    g_hitCfg.percent = kStrLevels[level];
+    g_strPassOk = false;
+    ++g_strChanges;
+    const bool ok = ApplyGoreFactors(false) > 0 && g_strPassOk;
+    g_tablesMs = ok ? (now ? now : 1) : 0;  // not readable right now: KeepGoreFactors tries again at its next call
+    if (ok) Log("staerke-wechsel: %d%% -> %d%% (tabellen neu gesetzt=%d)", before, g_hitCfg.percent, g_strWritten);
+    else
+        Log("staerke: FEHLER wechsel %d%% -> %d%%: gore-tabellen gerade nicht lesbar - wird beim naechsten tabellen-lauf gesetzt", before,
+            g_hitCfg.percent);
+    g_strRowsDue = true;
+    g_strDirty = true;
+    StrengthSave();
+}
+void StrengthInit(const std::string& dir) {
+    if (!g_set.strKeys) return Log("staerke: aus (ini staerke_tasten=0) - staerke fest 100%%, keine tasten, keine anzeige");
+    if (!g_hitOn) return Log("staerke: aus (ini treffer_tabelle=0: es gibt keine wucht, die eine stufe aendern koennte)");
+    if (!g_goreGlobal) return Log("staerke: FEHLER gore-tabellen nicht gefunden - staerke fest 100%%, tasten aus");
+    if (g_set.keyError)
+        Log("staerke: FEHLER taste_staerker / taste_schwaecher nicht lesbar (erlaubt: F1 bis F12, 0 oder leer) - diese taste ist aus");
+    if (g_set.keyUp && g_set.keyUp == g_set.keyDown) {
+        Log("staerke: FEHLER taste_staerker und taste_schwaecher sind dieselbe taste (%s) - taste_schwaecher ist aus",
+            KeyName(static_cast<std::uint32_t>(g_set.keyUp)));
+        g_set.keyDown = 0;
+    }
+    g_strFile = dir + "better-gore-staerke.txt";
+    g_strLevel = StrengthLoad(g_strFile);
+    g_hitCfg.percent = kStrLevels[g_strLevel];  // before the first table pass
+    g_strRowsDue = true;
+    if (!g_strKeyboard) {
+        Log("staerke: FEHLER tastatur-anmeldung (keyboard_register) fehlt in diesem scripthook - tasten und anzeige aus, stufe=%d%% aus der "
+            "datei gilt, datei=%s",
+            g_hitCfg.percent, g_strFile.c_str());
+        g_set.keyUp = g_set.keyDown = 0;
+    } else {
+        g_strVk[0].store(static_cast<std::uint32_t>(g_set.keyUp), std::memory_order_relaxed);
+        g_strVk[1].store(static_cast<std::uint32_t>(g_set.keyDown), std::memory_order_relaxed);
+        Log("staerke: an, stufe=%d%%, tasten staerker=%s schwaecher=%s, datei=%s", g_hitCfg.percent,
+            KeyName(static_cast<std::uint32_t>(g_set.keyUp)), KeyName(static_cast<std::uint32_t>(g_set.keyDown)), g_strFile.c_str());
+    }
+    g_strOn = true;
+}
+
+// The box [Design, eigene Loesung]: right edge, below the corner where the game shows its own status, 6 s. Dark panel,
+// one accent colour, numbers right-aligned in columns; the row of the weapon in hand has a bar and bold text.
+// Lengths are screen heights, a width is height / aspect (trainer menu.cpp:175); text of `scale` is scale x 0.06 high.
+void StrengthBuild(float alpha) {
+    namespace ui = shvi::ui;
+    using ui::Color;
+    auto fade = [alpha](Color c) {
+        c.a = static_cast<std::uint8_t>(static_cast<float>(c.a) * alpha);
+        return c;
+    };
+    const Color kPanel{10, 12, 16, 214}, kHead{16, 18, 24, 238}, kAccent{200, 52, 52, 255}, kRowHi{200, 52, 52, 60};
+    const Color kText{236, 238, 242, 255}, kDim{150, 155, 166, 255}, kFaint{98, 102, 114, 255}, kLine{255, 255, 255, 22};
+    const Color kWhite{255, 255, 255, 255};
+    const float a = g_strAspect;
+    auto W = [a](float h) { return h / a; };
+    auto rect = [&](float x, float y, float w, float h, Color c) {
+        ui::DrawCmd d;
+        d.kind = ui::DrawCmd::Rect;
+        d.x = x, d.y = y, d.w = w, d.h = h, d.color = fade(c);
+        g_strList.push_back(std::move(d));
+    };
+    auto text = [&](const std::string& t, float x, float y, float h, float scale, int font, Color c, ui::Align al) {
+        ui::DrawCmd d;
+        d.kind = ui::DrawCmd::Text;
+        d.text = t;
+        d.x = x, d.y = y + (h - scale * 0.06f) * 0.5f, d.scale = scale, d.font = font, d.color = fade(c), d.align = al;
+        g_strList.push_back(std::move(d));
+    };
+    g_strList.clear();
+    const std::vector<StrRow> rows = StrengthRows();
+    const float w = W(0.60f), x0 = 1.0f - W(0.030f) - w, pad = W(0.014f), xr = x0 + w - pad;
+    const float hHead = 0.046f, hLine = 0.003f, hSub = 0.028f, hCol = 0.026f, hRow = 0.027f, hFoot = 0.036f;
+    const float total = hHead + hLine + hSub + hCol + hRow * static_cast<float>(rows.size()) + hFoot;
+    float y = 0.185f;
+    rect(x0, y, w, total, kPanel);
+    rect(x0, y, w, hHead, kHead);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Better Gore – Stärke %d %%", g_hitCfg.percent);
+    text(buf, x0 + pad, y, hHead, 0.38f, ui::font::Display, kText, ui::Align::Left);
+    std::string hint;
+    if (g_set.keyDown) hint += std::string(KeyName(static_cast<std::uint32_t>(g_set.keyDown))) + " schwächer";
+    if (g_set.keyDown && g_set.keyUp) hint += "  ·  ";
+    if (g_set.keyUp) hint += std::string(KeyName(static_cast<std::uint32_t>(g_set.keyUp))) + " stärker";
+    text(hint, xr, y, hHead, 0.21f, ui::font::Regular, kDim, ui::Align::Right);
+    y += hHead;
+    rect(x0, y, w, hLine, kAccent);
+    y += hLine;
+    bool allReal = true;
+    for (const StrRow& r : rows) allReal = allReal && (!r.set || r.real);
+    text(allReal ? "Schüsse aus der Nähe, bis das Teil ab ist" : "Schüsse aus der Nähe, bis das Teil ab ist (gerechnet)", x0 + pad, y, hSub,
+         0.20f, ui::font::Regular, kDim, ui::Align::Left);
+    y += hSub;
+    const float col[5] = {x0 + w * 0.48f, x0 + w * 0.58f, x0 + w * 0.68f, x0 + w * 0.84f, xr};  // right edges
+    const char* const head[5] = {"Kopf", "Hand", "Fuß", "Unterschenkel", "Oberschenkel"};
+    for (int k = 0; k < 5; ++k) text(head[k], col[k], y, hCol, 0.20f, ui::font::Bold, kDim, ui::Align::Right);
+    y += hCol;
+    rect(x0 + pad, y - 0.001f, w - 2.0f * pad, 0.001f, kLine);
+    for (const StrRow& r : rows) {
+        const bool hand = r.group == g_strHandGroup;
+        if (hand) rect(x0, y, w, hRow, kRowHi), rect(x0, y, W(0.005f), hRow, kAccent);
+        const int font = hand ? ui::font::Bold : ui::font::Regular;
+        const Color c = hand ? kWhite : r.set ? kText : kFaint;
+        text(r.label, x0 + pad, y, hRow, 0.24f, font, c, ui::Align::Left);
+        if (!r.set) text("unverändert", xr, y, hRow, 0.21f, ui::font::Regular, kFaint, ui::Align::Right);
+        else
+            for (int k = 0; k < 5; ++k) {
+                std::snprintf(buf, sizeof(buf), "%d", r.s.shots[k]);
+                text(buf, col[k], y, hRow, 0.24f, font, c, ui::Align::Right);
+            }
+        y += hRow;
+    }
+    // the eight levels, the current one marked
+    rect(x0 + pad, y + 0.004f, w - 2.0f * pad, 0.001f, kLine);
+    const float cell = (w - 2.0f * pad) / static_cast<float>(kStrLevelCount), cy = y + 0.009f, ch = hFoot - 0.015f;
+    for (int i = 0; i < kStrLevelCount; ++i) {
+        const float cx = x0 + pad + cell * static_cast<float>(i);
+        if (i == g_strLevel) rect(cx + W(0.002f), cy, cell - W(0.004f), ch, kAccent);
+        std::snprintf(buf, sizeof(buf), "%d", kStrLevels[i]);
+        text(buf, cx + cell * 0.5f, cy, ch, 0.20f, i == g_strLevel ? ui::font::Bold : ui::font::Regular,
+             i == g_strLevel ? kWhite : i == kStrLevelDefault ? kText : kDim, ui::Align::Center);
+    }
+}
+void StrengthPress(int dir, std::uint32_t now) {
+    if (!g_strVisible) {  // the first press only shows the box
+        g_strVisible = true, g_strDirty = true, g_strWeaponMs = 0;
+        ++g_strShown;
+        if (shvi::native_exists("_GET_ASPECT_RATIO")) {  // as the trainer, menu.cpp:1023-1031
+            const float v = N::_GET_ASPECT_RATIO();
+            if (v > 1.0f && v < 4.0f) g_strAspect = v;
+        }
+    } else {
+        const int level = g_strLevel + dir;
+        if (level >= 0 && level < kStrLevelCount) StrengthSet(level, now);
+    }
+    g_strShowUntil = now + kStrShowMs;
+}
+// Every frame of the script. Idle cost: two atomic exchanges. While the box shows: one native per 250 ms and the draw calls.
+void StrengthTick(std::uint32_t now) {
+    if (!g_strOn) return;
+    const int up = g_strPress[0].exchange(0, std::memory_order_relaxed), down = g_strPress[1].exchange(0, std::memory_order_relaxed);
+    if ((up || down) && ForegroundIsGame()) {
+        for (int i = 0; i < up && i < 8; ++i) StrengthPress(+1, now);
+        for (int i = 0; i < down && i < 8; ++i) StrengthPress(-1, now);
+    }
+    if (g_strRowsDue && g_strPassOk) g_strRowsDue = false, g_strDirty = true, StrengthLogRows();
+    if (!g_strVisible) return;
+    const std::int32_t left = static_cast<std::int32_t>(g_strShowUntil - now);
+    if (left <= 0) {
+        g_strVisible = false;
+        g_strList.clear();
+        return;
+    }
+    if (!g_strWeaponMs || now - g_strWeaponMs >= kStrWeaponMs) {  // which row is the weapon in hand
+        g_strWeaponMs = now ? now : 1;
+        if (!g_strNatives) g_strNatives = shvi::native_exists("PLAYER_PED_ID") && shvi::native_exists("GET_CURRENT_PED_WEAPON");
+        int group = -1;
+        if (g_strNatives) {
+            const Ref me = N::PLAYER_PED_ID();
+            const std::uint32_t weapon = Valid(me) ? CurrentWeapon(me) : 0;
+            for (const auto& w : g_strWeapons)
+                if (weapon && w.first == weapon) group = w.second;
+        }
+        if (group != g_strHandGroup) g_strHandGroup = group, g_strDirty = true;
+    }
+    const bool fading = left < static_cast<std::int32_t>(kStrFadeMs);
+    if (g_strDirty || fading) {
+        StrengthBuild(fading ? static_cast<float>(left) / static_cast<float>(kStrFadeMs) : 1.0f);
+        g_strDirty = false;
+    }
+    if (!g_strList.empty()) shvi::ui::Submit(g_strBackend, g_strList);  // UI_DRAW_RECT / UI_DRAW_TEXT (vi_ui.hpp:37-45)
 }
 
 // ---------------------------------------------------------------- vehicle lab (v0.11, ini messung_fahrzeug=1, needs log=1)
@@ -1678,11 +3163,6 @@ const char* BitList(std::uint64_t bits) {
         if (bits >> i & 1) len += std::snprintf(b + len, 200 - static_cast<std::size_t>(len), "%s0x%X", len ? "," : "", i);
     if (!len) std::snprintf(b, 200, "-");
     return b;
-}
-template <class T>
-bool RdOk(std::uintptr_t a, T* out) {  // like Rd, but tells a failed read from a real 0
-    SIZE_T got = 0;
-    return a >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(a), out, sizeof(T), &got) && got == sizeof(T);
 }
 // The ped's entry in the gore keeper = what the game's 0x140456DE0([V+0x10], u16 [V+0x18], ped) finds (linear search,
 // 0x38 bytes per entry, key = ped pointer at +0). One ReadProcessMemory for the whole table; any failed read or an
@@ -2038,6 +3518,268 @@ void PruneProbes(std::uint32_t now) {
 int g_blasts = 0, g_blastLines = 0, g_blastSection = 0, g_blastWhole = 0, g_blastGone = 0, g_blastOn = 0, g_blastNoEvent = 0,
     g_blastUnknown = 0;  // v0.13 explosion lab, filled by the blast tracker below
 
+// ---------------------------------------------------------------- hit lab, part 1 (v0.16.2, ini messung_treffer=1)
+// Counters for the balance line and the entry OnShot calls; the lab itself stands behind the limb lab it builds on.
+bool g_hitLab = false;
+int g_hitWindows = 0, g_hitShots = 0, g_hitLines = 0, g_hitMoved = 0, g_hitNone = 0, g_hitResets = 0;
+void HitShot(const Ref& me, std::uint32_t now);  // a new shot of the player: opens the window or counts into the open one
+void HitHold(std::uint32_t now);                 // the shot flag is still set (automatic fire): the window stays open
+void PStartBalance();                // v0.22 particle start cave (ini messung_partikel_start / brocken_partikel_code)
+void ImpactBalance();                // v0.23 impact lab (ini messung_einschuss)
+bool ImpactOn();
+
+// ---------------------------------------------------------------- particle start cave (v0.22, ini messung_partikel_start / brocken_partikel_code)
+// Proposal A2 of recherche-brocken.md "Lesung 15.12. (3)", read again 15.12.2026 with capstone ("Lesung 15.12. (4)").
+// The particle start 0x144AD9DD0 writes the reciprocal of the life span (1/s) into the new particle:
+//   144ADA45A  vmovss [rsi+0x9C], xmm0
+//   144ADA462  vmovss [rsi+0xA0], xmm9
+//   144ADA46A  vmovss [rsi+0x98], xmm13     <- 8 bytes `C5 7A 11 AE 98 00 00 00`, replaced by `jmp cave ; 3 nop`
+//   144ADA472  mov [rsi+0x7C], bpl ... 144ADA47E movzx eax, word [rsi+0x8A] ; and eax,0xFFFFBFFF ; or eax,ecx
+// There: rsi = particle, rbx = emitter instance (0x144ADA29F `mov rbx,rbp`, 0x144ADA452 reads [rbx+0x268]),
+// particle rule R = [rbx+0x90] (the game reads it the same way at 0x144ADA4FC), xmm13 = Newton-refined 1 / life
+// (0x144ADA120 vrcpps, 0x144ADA1F3 / 0x144ADA38E with xmm10 = 1.0; life = max(0.01, ...) at 0x144ADA0DA) and is not
+// read again before the epilogue restores it (0x144ADA932). Free at the site: rax (written at 0x144ADA47E), rdx and
+// r8 (dead after the calls 0x144ADA401 / 0x144ADA417, written before any read on every path: 0x144ADA4C1 / C9,
+// 0x144ADA54C / 554, 0x144ADA722 / 72A) and the flags (`and eax` at 0x144ADA485 writes them first). ecx must stay
+// (read at 0x144ADA48A) and does. No gs: byte in the site or the signature, nothing RIP-relative in the 8 bytes, no
+// jump of the game into 0x144ADA46B-71 (all rel32 of .text and every jump of the function checked).
+// The cave: runs the replaced store; for a rule drawn as a model ([R+0x411] == 1) it counts the start (lock xadd),
+// notes rule + original reciprocal in a ring of 32, and - if the rule passes the kind mask (0 = every model rule) -
+// replaces a reciprocal above 1/target by 1/target, compared as unsigned bits: 0 (never dies), negative, infinite and
+// NaN values stay as they are. Only integer instructions: no xmm / ymm register is touched. No call, push or pop.
+// The target is a float in the page (+inf = no limit), the mod changes it without patching again.
+// Technique = the caves since v0.14 (AllocNear, WriteCodeStopped, live bytes, restore - all in game); lock xadd /
+// lock inc: Intel SDM vol. 2 (XADD, INC with LOCK); unsigned compare of positive floats by their bits: IEEE 754
+// ordering. Layout, ring and the limit rule [eigene Loesung aus belegten Bausteinen].
+// Price: runs for EVERY new particle of the game (4 instructions for a non-model particle); with the limit every
+// model particle of the chosen rules lives at least `target` (pool 5952 for all effects, limit per emitter).
+// <pstart-cave-emitter>
+constexpr const char* kSigPStartSite = "C5 FA 11 86 9C 00 00 00 C5 7A 11 8E A0 00 00 00 C5 7A 11 AE 98 00 00 00";
+constexpr int kPStartSiteOffset = 16;  // 0x144ADA46A inside the signature (which starts at 0x144ADA45A)
+constexpr std::uint8_t kPStartOriginal[8] = {0xC5, 0x7A, 0x11, 0xAE, 0x98, 0x00, 0x00, 0x00};  // vmovss [rsi+0x98],xmm13
+constexpr std::size_t kPStartCode = 0xC0, kPStartInv = 0xC0, kPStartNeed = 0xC4, kPStartAll = 0xC8, kPStartLimited = 0xD0;
+constexpr std::size_t kPStartRing = 0x100, kPStartRingCap = 32;  // 16 bytes each: rule pointer, reciprocal bits, 4 unused
+constexpr std::uint32_t kPStartNoLimit = 0x7F800000u;            // +inf: no finite reciprocal is above it
+constexpr std::uint32_t kPStartKindGameObject = 1u << 26;        // ptxu_GameObject in the low half of [R+0x180]
+// Fills code[0..kPStartCode) for a page at `cave`; returns the length of the code.
+std::size_t EmitPStartCave(std::uint8_t* code, std::int64_t cave, std::int64_t site) {
+    std::size_t n = 0, out[5] = {}, outs = 0;
+    auto put = [&](std::initializer_list<int> b) {
+        for (int x : b) code[n++] = static_cast<std::uint8_t>(x);
+    };
+    auto rel = [&](std::int64_t target) {  // disp32 that ends the instruction
+        const auto d = static_cast<std::int32_t>(target - (cave + static_cast<std::int64_t>(n) + 4));
+        std::memcpy(code + n, &d, 4);
+        n += 4;
+    };
+    auto toOut = [&](int op) {  // jcc rel8 to the exit, fixed up below
+        put({op, 0});
+        out[outs++] = n;
+    };
+    for (std::uint8_t b : kPStartOriginal) put({b});                                     // vmovss [rsi+0x98],xmm13   the replaced instruction
+    put({0x48, 0x8B, 0x83, 0x90, 0x00, 0x00, 0x00});                                     // mov rax,[rbx+0x90]        particle rule R
+    put({0x48, 0x85, 0xC0});                                                             // test rax,rax
+    toOut(0x74);                                                                         // jz out
+    put({0x80, 0xB8, 0x11, 0x04, 0x00, 0x00, 0x01});                                     // cmp byte [rax+0x411],1    drawn as a model?
+    toOut(0x75);                                                                         // jne out                   every other particle leaves here
+    put({0xBA, 0x01, 0x00, 0x00, 0x00});                                                 // mov edx,1
+    put({0xF0, 0x48, 0x0F, 0xC1, 0x15}), rel(cave + static_cast<std::int64_t>(kPStartAll));  // lock xadd [all],rdx   rdx = number of this start
+    put({0x83, 0xE2, static_cast<int>(kPStartRingCap - 1)});                             // and edx,31
+    put({0xC1, 0xE2, 0x04});                                                             // shl edx,4
+    put({0x4C, 0x8D, 0x05}), rel(cave + static_cast<std::int64_t>(kPStartRing));         // lea r8,[ring]
+    put({0x49, 0x01, 0xD0});                                                             // add r8,rdx
+    put({0x49, 0x89, 0x00});                                                             // mov [r8],rax              rule
+    put({0x8B, 0x96, 0x98, 0x00, 0x00, 0x00});                                           // mov edx,[rsi+0x98]        the game's reciprocal (bits)
+    put({0x41, 0x89, 0x50, 0x08});                                                       // mov [r8+8],edx
+    put({0x44, 0x8B, 0x05}), rel(cave + static_cast<std::int64_t>(kPStartNeed));         // mov r8d,[need]
+    put({0x45, 0x85, 0xC0});                                                             // test r8d,r8d
+    put({0x74, 0x09});                                                                   // jz +9                     0 = every model rule
+    put({0x44, 0x85, 0x80, 0x80, 0x01, 0x00, 0x00});                                     // test [rax+0x180],r8d      kind bits of the rule
+    toOut(0x74);                                                                         // jz out
+    put({0x81, 0xFA, 0x00, 0x00, 0x80, 0x7F});                                           // cmp edx,0x7F800000
+    toOut(0x73);                                                                         // jae out                   inf, NaN, negative: untouched
+    put({0x8B, 0x05}), rel(cave + static_cast<std::int64_t>(kPStartInv));                // mov eax,[1/target]
+    put({0x39, 0xC2});                                                                   // cmp edx,eax
+    toOut(0x76);                                                                         // jbe out                   lives long enough already
+    put({0x89, 0x86, 0x98, 0x00, 0x00, 0x00});                                           // mov [rsi+0x98],eax
+    put({0xF0, 0x48, 0xFF, 0x05}), rel(cave + static_cast<std::int64_t>(kPStartLimited));  // lock inc qword [limited]
+    for (std::size_t i = 0; i < outs; ++i) code[out[i] - 1] = static_cast<std::uint8_t>(n - out[i]);
+    put({0xE9}), rel(site + 8);                                                          // out: jmp 0x144ADA472
+    return n;
+}
+// </pstart-cave-emitter>
+
+std::uint8_t* g_pstartSite = nullptr;
+struct PStartRule {
+    std::uintptr_t rule = 0;
+    std::uint32_t n = 0;
+};
+struct PStart {
+    bool measure = false;
+    int sec = 0;  // the limit in seconds, 0 = none
+    std::uint64_t seenAll = 0, shownLimited = 0, balanceAll = 0, balanceLimited = 0;
+    std::uint32_t lineMs = 0, starts = 0, sampled = 0, forever = 0, odd = 0, lines = 0;  // since the last line
+    float lo = 0, hi = 0;
+    PStartRule rules[8];
+    std::uint32_t ruleCount = 0, ruleMore = 0;
+};
+PStart g_pstart;
+std::uint64_t PStartCount(std::size_t off) {
+    return g_pstartCave ? static_cast<std::uint64_t>(*reinterpret_cast<volatile LONG64*>(g_pstartCave + off)) : 0;
+}
+// the limit of the cave: seconds -> 1/s as float bits in the page; 0 = no limit. No patch, one aligned 4-byte write.
+void SetPStartTarget(int sec) {
+    if (!g_pstartCave) return;
+    std::uint32_t bits = kPStartNoLimit;
+    const float inv = sec > 0 ? 1.0f / static_cast<float>(sec > 120 ? 120 : sec) : 0.0f;
+    if (sec > 0) std::memcpy(&bits, &inv, 4);
+    InterlockedExchange(reinterpret_cast<volatile LONG*>(g_pstartCave + kPStartInv), static_cast<LONG>(bits));
+    g_pstart.sec = sec > 120 ? 120 : sec < 0 ? 0 : sec;
+}
+
+void ApplyPStartCave() {
+    PStart& s = g_pstart;
+    s.measure = g_set.startLab && g_set.log;
+    const int sec = g_set.lifeCode ? g_set.lifeSec : 0;
+    if (!s.measure) Log("partikel-start: messung aus (%s)", g_set.startLab ? "braucht log=1" : "ini messung_partikel_start=0");
+    if (sec <= 0)
+        Log("brocken-partikel: weg=code aus (%s) - lebenszeit der partikel wie im original", g_set.lifeCode ? "ini brocken_partikel_s=0"
+                                                                                                             : "ini brocken_partikel_code=0");
+    if (!s.measure && sec <= 0) return Log("partikel-start: keine stelle geaendert");
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigPStartSite, &hit);
+    if (hits != 1) return Log("partikel-start: FEHLER signatur %d mal gefunden (erwartet 1) - keine stelle geaendert", hits);
+    std::uint8_t* site = hit + kPStartSiteOffset;
+    std::uint8_t live[sizeof(kPStartOriginal)];
+    std::memcpy(live, site, sizeof(live));  // the LIVE bytes of the loaded image
+    if (std::memcmp(live, kPStartOriginal, sizeof(live)) != 0)
+        return Log("partikel-start: FEHLER die bytes an %ls+0x%llX sind nicht das original (gelesen %02X %02X %02X %02X %02X %02X %02X "
+                   "%02X, erwartet C5 7A 11 AE 98 00 00 00) - keine stelle geaendert",
+                   g_mod.name, static_cast<unsigned long long>(site - g_mod.base), live[0], live[1], live[2], live[3], live[4], live[5],
+                   live[6], live[7]);
+    std::uint8_t* cave = AllocNear(site);
+    if (!cave) return Log("partikel-start: FEHLER kein freier speicher in +-2 GB um die stelle - keine stelle geaendert");
+    std::uint8_t code[kPStartCode] = {};
+    const std::size_t len = EmitPStartCave(code, reinterpret_cast<std::int64_t>(cave), reinterpret_cast<std::int64_t>(site));
+    std::memcpy(cave, code, sizeof(code));  // the rest of the fresh page is zero: counters and ring start empty
+    const std::uint32_t none = kPStartNoLimit, need = g_set.lifeOnlyObj ? kPStartKindGameObject : 0;
+    std::memcpy(cave + kPStartInv, &none, 4);  // no limit until SetPStartTarget below
+    std::memcpy(cave + kPStartNeed, &need, 4);
+    FlushInstructionCache(GetCurrentProcess(), cave, kCaveSize);
+    std::uint8_t jump[sizeof(kPStartOriginal)] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+    const auto d = static_cast<std::int32_t>(cave - (site + 5));
+    std::memcpy(jump + 1, &d, 4);
+    g_pstartCave = cave;  // before the write: the target must stand in the page when the first thread comes through
+    SetPStartTarget(sec);
+    g_pstartCave = nullptr;
+    DWORD error = 0;
+    if (!WriteCodeStopped(site, jump, sizeof(jump), site + 1, site + sizeof(jump), &error)) {
+        VirtualFree(cave, 0, MEM_RELEASE);  // nothing points at it
+        s.sec = 0;
+        return Log("partikel-start: FEHLER schreiben nicht moeglich (%s %lu) - keine stelle geaendert",
+                   error ? "VirtualProtect" : "ein thread stand 20 mal in der stelle", error);
+    }
+    g_pstartCave = cave;  // from here on WriteCodeStopped also waits for threads inside this page
+    g_pstartSite = site;
+    Log("partikel-start: hoehle an, stelle %ls+0x%llX (8 bytes, hoehle %zu bytes bei %p), vorher C5 7A 11 AE 98 00 00 00; zaehlt jeden "
+        "neuen modell-partikel (regel r411=1), messung=%d",
+        g_mod.name, static_cast<unsigned long long>(site - g_mod.base), len, static_cast<void*>(cave), s.measure ? 1 : 0);
+    if (sec > 0)
+        Log("brocken-partikel: an, ziel %d s, weg=code: jeder neue modell-partikel (%s) lebt mindestens %d s, keiner kuerzer als im "
+            "original; zaehler in partikel-start / bilanz-partikel-start (braucht log=1)",
+            s.sec, g_set.lifeOnlyObj ? "nur regeln mit ptxu_GameObject" : "alle regeln mit r411=1", s.sec);
+}
+
+void RestorePStartCave() {
+    if (!g_pstartCave) return;
+    std::uint8_t* cave = g_pstartCave;
+    std::uint8_t jump[5] = {0xE9, 0, 0, 0, 0};
+    const auto d = static_cast<std::int32_t>(cave - (g_pstartSite + 5));
+    std::memcpy(jump + 1, &d, 4);
+    DWORD error = 0;
+    // only where the jump is still ours; the page is freed only after a second stopped pass found
+    // no thread inside it (the cave calls nothing, a thread is in it for a few instructions)
+    if (std::memcmp(g_pstartSite, jump, 5) == 0 && WriteCodeStopped(g_pstartSite, kPStartOriginal, sizeof(kPStartOriginal), g_pstartSite + 1,
+                                                                    g_pstartSite + sizeof(kPStartOriginal), &error)) {
+        Sleep(50);
+        if (WriteCodeStopped(g_pstartSite, kPStartOriginal, sizeof(kPStartOriginal), g_pstartSite + 1,
+                             g_pstartSite + sizeof(kPStartOriginal), &error)) {
+            g_pstartCave = nullptr;
+            VirtualFree(cave, 0, MEM_RELEASE);
+        }
+    }  // else: the jump stays and so does the cave (it needs nothing from this plugin)
+    g_pstartCave = nullptr;
+    g_pstartSite = nullptr;
+}
+
+// Every frame one read of the counter; new starts are taken from the ring (the newest 32 at most - with more than 32
+// starts between two frames the rest is counted but not sampled). At most one line per second, only after a change.
+void PStartTick(std::uint32_t now) {
+    PStart& s = g_pstart;
+    if (!g_pstartCave || !s.measure) return;
+    const std::uint64_t all = PStartCount(kPStartAll);
+    if (all != s.seenAll) {
+        const std::uint64_t fresh = all - s.seenAll;
+        const std::uint32_t take = fresh > kPStartRingCap ? static_cast<std::uint32_t>(kPStartRingCap) : static_cast<std::uint32_t>(fresh);
+        for (std::uint32_t k = 0; k < take; ++k) {
+            const std::uint8_t* e = g_pstartCave + kPStartRing + ((all - 1 - k) & (kPStartRingCap - 1)) * 16;
+            std::uintptr_t rule = 0;
+            std::uint32_t bits = 0;
+            std::memcpy(&rule, e, 8);
+            std::memcpy(&bits, e + 8, 4);
+            ++s.sampled;
+            if (bits == 0) ++s.forever;                    // reciprocal 0: the particle never dies of age
+            else if (bits >= kPStartNoLimit) ++s.odd;      // inf / NaN / negative
+            else {
+                float inv = 0;
+                std::memcpy(&inv, &bits, 4);
+                const float life = 1.0f / inv;
+                if (s.lo == 0.0f || life < s.lo) s.lo = life;
+                if (life > s.hi) s.hi = life;
+            }
+            std::uint32_t i = 0;
+            while (i < s.ruleCount && s.rules[i].rule != rule) ++i;
+            if (i < s.ruleCount) ++s.rules[i].n;
+            else if (s.ruleCount < 8) s.rules[s.ruleCount].rule = rule, s.rules[s.ruleCount++].n = 1;
+            else ++s.ruleMore;
+        }
+        s.starts += static_cast<std::uint32_t>(fresh);
+        s.seenAll = all;
+    }
+    if (!s.starts || now - s.lineMs < 1000) return;
+    s.lineMs = now;
+    char rules[512] = {};
+    std::size_t at = 0;
+    for (std::uint32_t i = 0; i < s.ruleCount && at + 80 < sizeof(rules); ++i) {
+        const PStartRule& r = s.rules[i];
+        std::uint64_t kinds = 0;
+        char tag[48] = "?";
+        if (RdOk(r.rule + 0x180, &kinds)) std::snprintf(tag, sizeof(tag), "gameobject=%d", static_cast<int>(kinds >> 26 & 1));
+        at += static_cast<std::size_t>(std::snprintf(rules + at, sizeof(rules) - at, "%s0x%llX[%s]=%u", i ? ", " : "",
+                                                     static_cast<unsigned long long>(r.rule), tag, r.n));
+    }
+    if (s.ruleMore && at + 40 < sizeof(rules)) std::snprintf(rules + at, sizeof(rules) - at, ", weitere=%u", s.ruleMore);
+    const std::uint64_t limited = PStartCount(kPStartLimited);
+    Log("partikel-start: +%u modell-partikel (stichprobe %u), lebenszeit original min=%.2f max=%.2f s, ohne_ende=%u unklar=%u (regeln: %s), "
+        "begrenzt=+%llu, ziel=%d s",
+        s.starts, s.sampled, static_cast<double>(s.lo), static_cast<double>(s.hi), s.forever, s.odd, rules,
+        static_cast<unsigned long long>(limited - s.shownLimited), s.sec);
+    ++s.lines;
+    s.shownLimited = limited;
+    s.starts = s.sampled = s.forever = s.odd = s.ruleCount = s.ruleMore = 0;
+    s.lo = s.hi = 0;
+}
+
+void PStartBalance() {
+    PStart& s = g_pstart;
+    if (!g_pstartCave) return Log("bilanz-partikel-start: hoehle=aus");
+    const std::uint64_t all = PStartCount(kPStartAll), limited = PStartCount(kPStartLimited);
+    Log("bilanz-partikel-start: hoehle=an modell_partikel=%llu (+%llu) begrenzt=%llu (+%llu) ziel_s=%d nur_gameobject=%d messung=%d zeilen=%u",
+        static_cast<unsigned long long>(all), static_cast<unsigned long long>(all - s.balanceAll), static_cast<unsigned long long>(limited),
+        static_cast<unsigned long long>(limited - s.balanceLimited), s.sec, g_set.lifeOnlyObj ? 1 : 0, s.measure ? 1 : 0, s.lines);
+    s.balanceAll = all, s.balanceLimited = limited;
+}
+
 constexpr std::uint32_t kTickMs = 250;  // deaths: a quarter second is precise enough for "seconds since death"
 constexpr float kRadius = 80.0f;
 struct Corpse {
@@ -2101,11 +3843,27 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
         // verwalter_mehr = results where the ped's keeper entry had more bones than before the tear
         Log("bilanz: tode=%d schuesse=%d auf_leichen=%d davon_nach_10s=%d aufprall_abriss=%d (ganzes_glied=%d stueck=%d keins=%d; "
             "glied=%d abschnitt=%d rumpfnah=%d verwalter_mehr=%d) explosionen=%d (zeilen=%d stueck=%d ganzes_glied=%d "
-            "keins_glied_fehlte=%d keins_glied_dran=%d keins_kein_ereignis=%d unbekannt=%d) hoehle_durchlauf=%llu hoehle_explosion=%llu",
+            "keins_glied_fehlte=%d keins_glied_dran=%d keins_kein_ereignis=%d unbekannt=%d) hoehle_durchlauf=%llu hoehle_explosion=%llu "
+            "treffer(fenster=%d schuesse=%d zeilen=%d bewegt=%d fenster_ohne=%d ruecksetzer=%d) schwellen(%s)",
             g_deaths, g_shots, g_corpseShots, g_lateShots, g_tears, g_tearWhole, g_tearSection, g_tearNone, g_tearWhole,
             g_tearSection, g_tearAttach, g_tearKeeper, g_blasts, g_blastLines, g_blastSection, g_blastWhole, g_blastGone, g_blastOn,
             g_blastNoEvent, g_blastUnknown, static_cast<unsigned long long>(CaveCount(kCavePass)),
-            static_cast<unsigned long long>(CaveCount(kCaveBoom)));
+            static_cast<unsigned long long>(CaveCount(kCaveBoom)), g_hitWindows, g_hitShots, g_hitLines, g_hitMoved, g_hitNone,
+            g_hitResets, ThresholdText(g_thrLast));
+        // v0.17: own line (the line above is at the length limit of one log line)
+        if (g_hitOn)
+            Log("bilanz-treffer: hoehle=%s kuerzung_durchlauf=%llu kuerzung_offen=%llu bruch_stufe=%llu unter_grenze=%llu "
+                "kuerzung_spieler=%llu kuerzung_ohne_zaehler=%llu durchgelassen_fremd=%llu liste=%d tabellen_gesetzt=%d schwelle_gesetzt=%d (%s)",
+                g_hit ? "an" : "aus", static_cast<unsigned long long>(HitCount(kHitPass)),
+                static_cast<unsigned long long>(HitCount(kHitTear)), static_cast<unsigned long long>(HitCount(kHitBreak)),
+                static_cast<unsigned long long>(HitCount(kHitUnder)), static_cast<unsigned long long>(HitCount(kHitMe)),
+                static_cast<unsigned long long>(HitCount(kHitNoComp)), static_cast<unsigned long long>(HitCount(kHitForeign)), g_hitKeysInCave,
+                g_hitTablesSet, g_thrOurs ? 1 : 0, ThresholdText(g_thrLast));
+        if (g_hitOn)  // v0.18: own line again (length limit), same prefix so the log tool finds both
+            Log("bilanz-treffer: staerke=%d%% staerke_tasten=%s staerke_wechsel=%d anzeige_gezeigt=%d", g_hitCfg.percent,
+                g_strOn ? "an" : "aus", g_strChanges, g_strShown);
+        if (g_pstartCave) PStartBalance();
+        if (ImpactOn()) ImpactBalance();
         // v0.15: aufprall_abriss above no longer counts the stamp resets of the crush function
         if (g_carLab)
             Log("bilanz-fahrzeug: aufprall_abriss=%d quetsch_ruecksetzer=%d quetsch(zeilen=%d bruch=%d eintrag_weg=%d) teile_neu(zeilen=%d "
@@ -2124,10 +3882,12 @@ void TrackDeaths(const Ref& me, std::uint32_t now) {
 void OnShot(const Ref& me, std::uint32_t now) {
     if (now - g_lastShotMs < 60) {  // IS_PED_SHOOTING can hold for 2 frames
         g_lastShotMs = now;
+        if (g_hitLab) HitHold(now);
         return;
     }
     g_lastShotMs = now;
     ++g_shots;
+    if (g_hitLab) HitShot(me, now);  // v0.16.2: before the corpse loop below, which returns at the first corpse aimed at
     const std::int32_t player = N::GET_PLAYER_INDEX();
     for (Corpse& c : g_corpses) {
         if (!N::IS_PLAYER_FREE_AIMING_AT_ENTITY(player, c.ped)) continue;
@@ -2181,6 +3941,131 @@ std::uintptr_t LimbBlock(const Ref& ped, std::uint32_t* idOut) {
     return Rd<std::uintptr_t>(P + 0x200) + slot * Rd<std::uint64_t>(P + 0x208);
 }
 
+// ---------------------------------------------------------------- carry a corpse with a missing limb (v0.21, ini leiche_tragen_trotz_glied)
+// Kevin: a corpse without head / hand / foot can be picked up, one without forearm or calf cannot - no "hold Y" at all.
+// recherche-hochheben.md "Lesung 15.12. (3)" (capstone on the exe): the offer is refused before the carry check, in
+// 0x140D0D810 (7 callers), for definitions with flag bit 11:
+//   140D0DA94  48 F7 40 28 B7 ED FF FF   test qword [entry+0x28], 0xFFFFFFFFFFFFEDB7   ; entry = the corpse in the gore keeper
+//   140D0DA9C  BB 4C 00 00 00            mov  ebx,0x4C
+//   140D0DAA1  0F 85 2B FE FF FF         jne  -> refusal 0x4C
+// [entry+0x28] = mask of the missing pieces. The constant 0xFFFFEDB7 is ~0x1248 (NOT ~0x1249 as the Lesung says: capstone
+// prints it as -0x1249, and -x = ~x + 1; the static_assert below holds the arithmetic): pieces 3, 6, 9, 12 = hands and
+// feet may be missing, bit 0 refuses like every other bit. Why a headless corpse can still be carried is not read
+// ([Vermutung] the head does not set bit 0 of this mask).
+// The mod changes only the imm32 (sign-extended by the CPU, Intel SDM `TEST r/m64, imm32`), the instruction keeps
+// its length:
+//   mode 1  0x00000000  no missing piece refuses
+//   mode 2  0xFFFFC927  = the game's value without bits 4, 7, 10, 13: forearm / calf may be missing as well; the
+//           pieces next to the body (5, 8, 11, 14) and every other bit refuse exactly as before
+// [eigene Loesung] from proven parts: one-value patch of the same length = corpse window (v0.1) / explosion_ansatz
+// (v0.14, both in game); signature once + live bytes + WriteCodeStopped + restore = the caves since v0.14.
+// Price: counts for every interaction that uses this check, not only carrying; the carry animation without those
+// bones is not read; the neighbour branches (0x4B, 0x4D) and the carry check itself can still refuse.
+constexpr const char* kSigCarryFix = "48 F7 40 28 B7 ED FF FF BB 4C 00 00 00 0F 85";
+constexpr int kCarryFixOffset = 4;  // the imm32 (0x140D0DA98)
+constexpr std::uint64_t kCarryFreeOld = 0x1248;                // pieces the game lets be missing: 3, 6, 9, 12
+constexpr std::uint64_t kCarryFreeLimbs = 0x1248 | 0x2490;     // + 4, 7, 10, 13
+constexpr std::uint8_t kCarryFixOld[4] = {0xB7, 0xED, 0xFF, 0xFF};
+constexpr std::uint8_t kCarryFixNew[2][4] = {{0x00, 0x00, 0x00, 0x00}, {0x27, 0xC9, 0xFF, 0xFF}};
+static_assert(static_cast<std::uint32_t>(~kCarryFreeOld) == 0xFFFFEDB7u, "the game's mask");
+static_assert(static_cast<std::uint32_t>(~kCarryFreeLimbs) == 0xFFFFC927u, "mode 2 mask");
+std::uint8_t* g_carryFix = nullptr;
+int g_carryFixMode = 0;
+
+void ApplyCarryFix() {
+    const int mode = g_set.carryFix;
+    if (mode != 1 && mode != 2) return Log("leiche-tragen: aus (ini leiche_tragen_trotz_glied=0) - keine stelle geaendert, sperre wie im original");
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigCarryFix, &hit);
+    if (hits != 1) return Log("leiche-tragen: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* imm = hit + kCarryFixOffset;
+    std::uint8_t live[4];
+    std::memcpy(live, imm, 4);
+    if (std::memcmp(live, kCarryFixOld, 4) != 0)
+        return Log("leiche-tragen: FEHLER die bytes an %ls+0x%llX sind nicht das original (gelesen %02X %02X %02X %02X, erwartet B7 ED FF FF) "
+                   "- nichts geaendert",
+                   g_mod.name, static_cast<unsigned long long>(imm - g_mod.base), live[0], live[1], live[2], live[3]);
+    const std::uint8_t* now = kCarryFixNew[mode - 1];
+    DWORD error = 0;
+    if (!WriteCodeStopped(imm, now, 4, hit + 1, hit + 8, &error))
+        return Log("leiche-tragen: FEHLER schreiben nicht moeglich (fehler %lu) - nichts geaendert", error);
+    g_carryFix = imm, g_carryFixMode = mode;
+    Log("leiche-tragen: an (modus %d), stelle %ls+0x%llX, vorher B7 ED FF FF, jetzt %02X %02X %02X %02X (%s); gilt fuer jede "
+        "interaktion mit dieser pruefung",
+        mode, g_mod.name, static_cast<unsigned long long>(imm - g_mod.base), imm[0], imm[1], imm[2], imm[3],
+        mode == 1 ? "kein fehlendes stueck sperrt" : "unterarm / unterschenkel erlaubt, rumpfnahe stuecke 5/8/11/14 sperren weiter");
+}
+
+void RestoreCarryFix() {
+    if (!g_carryFix) return;
+    DWORD error = 0;
+    if (std::memcmp(g_carryFix, kCarryFixNew[g_carryFixMode - 1], 4) == 0)  // only if still ours
+        WriteCodeStopped(g_carryFix, kCarryFixOld, 4, g_carryFix - kCarryFixOffset + 1, g_carryFix + 4, &error);
+    g_carryFix = nullptr;
+}
+
+// ---------------------------------------------------------------- every hit shows its effect (v0.23, ini einschuss_jeder_treffer)
+// Kevin 15.12.2026: with automatic fire the impact effect shows only at every 3rd-4th shot; he decided for proposal F2
+// of recherche-einschuss.md. The start check of a weapon impact effect 0x141324F70 (only caller 0x140B6F6D5) asks the
+// effect history and leaves when the same effect has a fresh entry nearby - read again 15.12.2026 with capstone:
+//   14132511C  vmovss xmm0,[rbx+0x38]            radius from the particle info
+//   141325131  C4 C1 78 29 31     vmovaps [r9],xmm6      position        <- the signature starts here
+//   141325136  C5 FA 11 44 24 20  vmovss [rsp+0x20],xmm0
+//   14132513C  E8 3F 08 00 00     call 0x141325980       history check: al = 1 -> an active entry is near
+//   141325141  84 C0              test al,al
+//   141325143  0F 85 4D 01 00 00  jne 0x141325296        <- these 6 bytes become 6 x nop
+//   141325149  4D 85 E4           test r12,r12           the way on (sight checks, then create and start)
+// The jump target 0x141325296 is nothing but the function's epilogue (restore xmm6-14, add rsp, pops, ret) - the same
+// exit the checks before it use (0x1413250EE no effect hash, 0x141325116 too far). So the jump only refuses; nothing a
+// start needs hangs behind it. Falling through is exactly the way of "no entry near". After the six nops nothing
+// reads the result of the check: `test r12,r12` writes the flags first, eax is written at 0x14132515C or by the call
+// at 0x14132521E before any read. The history entry itself is still written by the start (0x141325D89) and still
+// ages - only this one reader no longer refuses. No byte 0x65 (gs:) in the site or the signature, nothing
+// RIP-relative in the 6 bytes, same length; the 22-byte signature has exactly 1 hit (checked offline).
+// The other brakes stay: range, sight, the tag check at vehicles (0x1413255E3), the pools (512 effect instances).
+// Technique: nop out a conditional cooldown jump = larp-gore-limit (github.com/Jose76Tron/larp-gore-limit,
+// src/gore_limit.cpp); signature once + live bytes + WriteCodeStopped + restore = leiche_tragen_trotz_glied (v0.21)
+// and the caves since v0.14 (in game). Choice of this site [eigene Loesung], source recherche-einschuss.md "F2".
+// Price: every hit of every weapon (NPCs too) takes one of the 512 effect instances and particles from the 5952;
+// with much automatic fire other effects can fail and the frame rate can drop. Way back: einschuss_jeder_treffer=0.
+constexpr const char* kSigImpactAll = "C4 C1 78 29 31 C5 FA 11 44 24 20 E8 3F 08 00 00 84 C0 0F 85 4D 01";
+constexpr int kImpactAllOffset = 18;  // the jne (0x141325143) inside the signature (which starts at 0x141325131)
+constexpr std::uint8_t kImpactAllOld[6] = {0x0F, 0x85, 0x4D, 0x01, 0x00, 0x00};
+constexpr std::uint8_t kImpactAllNew[6] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+std::uint8_t* g_impactAll = nullptr;
+bool ImpactAllOn() { return g_impactAll != nullptr; }
+
+void ApplyImpactAll() {
+    if (!g_set.impactAll)
+        return Log("einschuss-jeder-treffer: aus (ini einschuss_jeder_treffer=0) - keine stelle geaendert, sperre wie im original");
+    std::uint8_t* hit = nullptr;
+    const int hits = FindSig(kSigImpactAll, &hit);
+    if (hits != 1) return Log("einschuss-jeder-treffer: FEHLER signatur %d mal gefunden (erwartet 1) - nichts geaendert", hits);
+    std::uint8_t* site = hit + kImpactAllOffset;
+    std::uint8_t live[6];
+    std::memcpy(live, site, 6);  // the LIVE bytes of the loaded image
+    if (std::memcmp(live, kImpactAllOld, 6) != 0)
+        return Log("einschuss-jeder-treffer: FEHLER die bytes an %ls+0x%llX sind nicht das original (gelesen %02X %02X %02X %02X %02X "
+                   "%02X, erwartet 0F 85 4D 01 00 00) - nichts geaendert",
+                   g_mod.name, static_cast<unsigned long long>(site - g_mod.base), live[0], live[1], live[2], live[3], live[4], live[5]);
+    DWORD error = 0;
+    if (!WriteCodeStopped(site, kImpactAllNew, 6, site + 1, site + 6, &error))
+        return Log("einschuss-jeder-treffer: FEHLER schreiben nicht moeglich (%s %lu) - nichts geaendert",
+                   error ? "VirtualProtect" : "ein thread stand 20 mal in der stelle", error);
+    g_impactAll = site;
+    Log("einschuss-jeder-treffer: an, stelle %ls+0x%llX, vorher 0F 85 4D 01 00 00, jetzt %02X %02X %02X %02X %02X %02X (die "
+        "historie-sperre lehnt keinen waffen-einschuss mehr ab; preis: jeder treffer belegt einen der 512 effekt-plaetze)",
+        g_mod.name, static_cast<unsigned long long>(site - g_mod.base), site[0], site[1], site[2], site[3], site[4], site[5]);
+}
+
+void RestoreImpactAll() {
+    if (!g_impactAll) return;
+    DWORD error = 0;
+    if (std::memcmp(g_impactAll, kImpactAllNew, 6) == 0)  // only if still ours
+        WriteCodeStopped(g_impactAll, kImpactAllOld, 6, g_impactAll + 1, g_impactAll + 6, &error);
+    g_impactAll = nullptr;
+}
+
 struct LimbState {
     Ref ped{};
     std::int32_t c[7] = {};
@@ -2188,6 +4073,7 @@ struct LimbState {
     int health = 0;
     bool dead = false, known = false;
     std::uint32_t seenMs = 0, blastMs = 0;
+    float dist = 0;  // v0.16.2: distance to the player at the last scan (hit lab picks the nearest peds by it)
 };
 std::vector<LimbState> g_limbs;
 std::uint32_t g_blastMs = 0;
@@ -2206,10 +4092,12 @@ const char* Row(const std::int32_t* c) {
 }
 
 constexpr float kLabRadius = 40.0f;
+// v0.16.2: the 100-ms scan also runs for the hit lab (ini messung_treffer), which takes its "before" values from it. The
+// explosion part and the "glieder" lines stay with ini messung_glieder (g_limbLab).
 void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
     // explosion within 25 m of the player: rising edge of IS_EXPLOSION_IN_SPHERE(-1 = any type), checked every frame
     const auto mp = N::GET_ENTITY_COORDS(me, false);
-    const bool blast = N::IS_EXPLOSION_IN_SPHERE(-1, mp, 25.0f);
+    const bool blast = g_limbLab && N::IS_EXPLOSION_IN_SPHERE(-1, mp, 25.0f);
     const bool rising = blast && !g_blastWas;
     g_blastWas = blast;
     if (rising) {
@@ -2242,11 +4130,13 @@ void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
     if (n < 0) n = 0;
     for (int i = 0; i < n; ++i) {
         const Ref p = g_buf[static_cast<std::size_t>(i)];
-        if (!Valid(p) || Same(p, me) || Dist2(p, me) > kLabRadius * kLabRadius) continue;
+        if (!Valid(p) || Same(p, me)) continue;
+        const float d2 = Dist2(p, me);
+        if (d2 > kLabRadius * kLabRadius) continue;
         std::uint32_t id = 0;
         const std::uintptr_t C = LimbBlock(p, &id);
         if (!C) {
-            if (g_noBlock++ < 5) Log("glieder: ped=%s ohne komponente (id=%08X)", Id(p), id);
+            if (g_limbLab && g_noBlock++ < 5) Log("glieder: ped=%s ohne komponente (id=%08X)", Id(p), id);
             continue;
         }
         LimbState* st = nullptr;
@@ -2258,6 +4148,7 @@ void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
             st->ped = p;
         }
         st->seenMs = now;
+        st->dist = std::sqrt(d2);
         std::int32_t c[7] = {};
         Counters(C, c);
         if (!st->known) {
@@ -2266,18 +4157,160 @@ void LimbLab(const Ref& me, std::uint32_t now, bool scan) {
             continue;
         }
         if (std::memcmp(c, st->c, sizeof(c)) == 0) continue;
-        char reset[32] = {};
-        int len = 0;
-        for (int k = 0; k < 7; ++k)
-            if (c[k] < st->c[k]) len += std::snprintf(reset + len, sizeof(reset) - len, "%d ", k);
-        Log("glieder ped=%s %s -> %s tot=%d ragdoll=%d leben=%d dist=%.1f schuss_vor_ms=%u explosion_vor_ms=%u zurueckgesetzt(=abgetrennt?): %s",
-            Id(p), Row(st->c), Row(c), N::IS_ENTITY_DEAD(p) ? 1 : 0, N::IS_PED_RAGDOLL(p) ? 1 : 0, N::GET_ENTITY_HEALTH(p),
-            std::sqrt(Dist2(p, me)), g_lastShotMs ? now - g_lastShotMs : 0u, g_blastMs ? now - g_blastMs : 0u, len ? reset : "-");
+        if (g_limbLab) {
+            char reset[32] = {};
+            int len = 0;
+            for (int k = 0; k < 7; ++k)
+                if (c[k] < st->c[k]) len += std::snprintf(reset + len, sizeof(reset) - len, "%d ", k);
+            Log("glieder ped=%s %s -> %s tot=%d ragdoll=%d leben=%d dist=%.1f schuss_vor_ms=%u explosion_vor_ms=%u zurueckgesetzt(=abgetrennt?): %s",
+                Id(p), Row(st->c), Row(c), N::IS_ENTITY_DEAD(p) ? 1 : 0, N::IS_PED_RAGDOLL(p) ? 1 : 0, N::GET_ENTITY_HEALTH(p), st->dist,
+                g_lastShotMs ? now - g_lastShotMs : 0u, g_blastMs ? now - g_blastMs : 0u, len ? reset : "-");
+        }
         std::memcpy(st->c, c, sizeof(c));
     }
     for (std::size_t i = 0; i < g_limbs.size();)
         if (now - g_limbs[i].seenMs > 5000 && !g_limbs[i].blastMs) g_limbs.erase(g_limbs.begin() + static_cast<std::ptrdiff_t>(i));
         else ++i;
+}
+
+// ---------------------------------------------------------------- hit lab, part 2 (v0.16.2, ini messung_treffer=1, needs log=1)
+// Questions (recherche-treffer.md "Frage 6" and "Schritt 0"): do bullets move the limb counters at all, by how much per
+// weapon, and how many events does one shotgun shot make? [eigene Loesung] from the limb lab (counters, 100-ms scan),
+// OnShot (edge of IS_PED_SHOOTING) and the window of the blast tracker. Read only.
+//   shot          OnShot: a new shot of the player. No window open -> one opens: the up to 24 nearest peds / corpses within
+//                 30 m that the scan knows, each with the counters of its last scan (<= 100 ms old, read in an EARLIER
+//                 frame - so a hit the game worked off before our script ran in the shot's frame still counts as a rise).
+//                 Window open -> the shot is counted into it (automatic fire: "schuesse" > 1).
+//   every frame   while the window is open: the 7 counters of each noted ped (one read of 28 bytes). A counter higher
+//                 than at the frame before = one "erhoehung" (several pellets worked off in the same frame are ONE rise
+//                 with their sum - the sum divided by the table's gain gives the number of events), lower = reset
+//                 (the game resets index 0-3 when a piece of that limb was taken off).
+//   close         300 ms after the last shot (or after 3 s): one line "treffer" per ped whose counters moved or that
+//                 the player aimed at when the window opened (ziel=1); no such ped -> one line with ped=keiner.
+// Index: 0 left arm, 1 right arm, 2 left leg, 3 right leg, 4 torso / rest, 5 tag 0x53B8144E, 6 head.
+// Limit: a hit that lands later than 300 ms after the last shot is not in the line (it shows up as a "glieder" line
+// when messung_glieder=1). What moved a counter is not known - only that it moved in the window of that shot.
+constexpr float kHitRadius = 30.0f;
+constexpr std::uint32_t kHitWaitMs = 300, kHitMaxMs = 3000;
+constexpr std::size_t kHitMaxPeds = 24;
+struct HitPed {
+    Ref ped{};
+    std::int32_t before[7] = {}, last[7] = {}, up[7] = {}, steps[7] = {};
+    std::uint32_t resets = 0;  // bit i = counter i fell
+    float dist = 0;
+    bool dead = false, aimed = false, lost = false, partsKnown = false;
+    std::uint64_t parts = 0;  // missing-parts mask when the window opened
+};
+struct HitWindow {
+    bool open = false;
+    std::uint32_t startMs = 0, shotMs = 0, weapon = 0, group = 0;
+    int nr = 0, shots = 0, frames = 0;
+    std::vector<HitPed> peds;
+};
+HitWindow g_hw;
+
+bool CountersOk(std::uintptr_t C, std::int32_t* out) {  // all 7 with one read; false = unreadable
+    SIZE_T got = 0;
+    return C && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(C + 0x118), out, 28, &got) && got == 28;
+}
+const char* List7(const std::int32_t* c) {  // "a,b,c,d,e,f,g" by index
+    static char buf[8][88];
+    static int n = 0;
+    char* b = buf[n++ % 8];
+    std::snprintf(b, 88, "%d,%d,%d,%d,%d,%d,%d", c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+    return b;
+}
+
+void HitHold(std::uint32_t now) {
+    if (g_hw.open) g_hw.shotMs = now;
+}
+void HitShot(const Ref& me, std::uint32_t now) {
+    ++g_hitShots;
+    if (g_hw.open) {
+        ++g_hw.shots;
+        g_hw.shotMs = now;
+        return;
+    }
+    g_hw.open = true;
+    g_hw.startMs = g_hw.shotMs = now;
+    g_hw.nr = ++g_hitWindows;
+    g_hw.shots = 1;
+    g_hw.frames = 0;
+    g_hw.weapon = CurrentWeapon(me);
+    g_hw.group = g_hw.weapon ? N::GET_WEAPONTYPE_GROUP(g_hw.weapon) : 0u;
+    g_hw.peds.clear();
+    std::vector<const LimbState*> pick;
+    for (const LimbState& s : g_limbs)
+        if (s.known && now - s.seenMs <= 500 && s.dist <= kHitRadius) pick.push_back(&s);
+    std::sort(pick.begin(), pick.end(), [](const LimbState* a, const LimbState* b) { return a->dist < b->dist; });
+    if (pick.size() > kHitMaxPeds) pick.resize(kHitMaxPeds);
+    const std::int32_t player = N::GET_PLAYER_INDEX();
+    for (const LimbState* s : pick) {
+        HitPed h;
+        h.ped = s->ped;
+        std::memcpy(h.before, s->c, sizeof(h.before));
+        std::memcpy(h.last, s->c, sizeof(h.last));
+        h.dist = s->dist;
+        h.dead = N::IS_ENTITY_DEAD(s->ped);
+        h.aimed = N::IS_PLAYER_FREE_AIMING_AT_ENTITY(player, s->ped);
+        h.partsKnown = PartsMask(PedId(s->ped), &h.parts);
+        g_hw.peds.push_back(h);
+    }
+}
+void HitClose(std::uint32_t now) {
+    g_hw.open = false;
+    int lines = 0;
+    bool movedAny = false;
+    for (const HitPed& h : g_hw.peds) {
+        std::int32_t diff[7] = {};
+        bool moved = false, any = h.resets != 0;
+        for (int i = 0; i < 7; ++i) {
+            diff[i] = h.last[i] - h.before[i];
+            if (h.steps[i]) moved = true;
+            if (diff[i]) any = true;
+        }
+        if (!any && !moved && !h.aimed) continue;
+        char fresh[24], resets[24] = "-";
+        std::uint64_t m = 0;
+        if (PartsMask(PedId(h.ped), &m))
+            std::snprintf(fresh, sizeof(fresh), "0x%llX", static_cast<unsigned long long>(m & ~(h.partsKnown ? h.parts : 0ull)));
+        else std::snprintf(fresh, sizeof(fresh), "unbekannt");
+        int len = 0;
+        for (int i = 0; i < 7; ++i)
+            if ((h.resets >> i) & 1u)
+                len += std::snprintf(resets + len, sizeof(resets) - static_cast<std::size_t>(len), "%s%d", len ? "," : "", i);
+        ++lines;
+        ++g_hitLines;
+        if (moved) ++g_hitMoved, movedAny = true;
+        if (h.resets) ++g_hitResets;
+        Log("treffer nr=%d waffe=%08X gruppe=%08X schuesse=%d fenster_ms=%u bilder=%d ped=%s tot=%d ziel=%d dist=%.1f diff=%s "
+            "erhoehungen=%s plus=%s ruecksetzer=%s vorher=%s nachher=%s teile_neu=%s%s",
+            g_hw.nr, g_hw.weapon, g_hw.group, g_hw.shots, now - g_hw.startMs, g_hw.frames, Id(h.ped), h.dead ? 1 : 0, h.aimed ? 1 : 0,
+            h.dist, List7(diff), List7(h.steps), List7(h.up), resets, List7(h.before), List7(h.last), fresh,
+            h.lost ? " komponente_weg=1" : "");
+    }
+    if (!movedAny) ++g_hitNone;
+    if (!lines)
+        Log("treffer nr=%d waffe=%08X gruppe=%08X schuesse=%d fenster_ms=%u bilder=%d ped=keiner peds_beobachtet=%u", g_hw.nr, g_hw.weapon,
+            g_hw.group, g_hw.shots, now - g_hw.startMs, g_hw.frames, static_cast<unsigned>(g_hw.peds.size()));
+}
+void HitTick(std::uint32_t now) {  // every frame
+    if (!g_hw.open) return;
+    ++g_hw.frames;
+    for (HitPed& h : g_hw.peds) {
+        std::uint32_t id = 0;
+        std::int32_t c[7] = {};
+        if (!CountersOk(LimbBlock(h.ped, &id), c)) {
+            h.lost = true;
+            continue;
+        }
+        for (int i = 0; i < 7; ++i) {
+            if (c[i] > h.last[i]) ++h.steps[i], h.up[i] += c[i] - h.last[i];
+            else if (c[i] < h.last[i]) h.resets |= 1u << i;
+            h.last[i] = c[i];
+        }
+    }
+    if (now - g_hw.shotMs >= kHitWaitMs || now - g_hw.startMs >= kHitMaxMs) HitClose(now);
 }
 
 // ---------------------------------------------------------------- blast tracker: explosion lab + aimed blast bone (v0.13)
@@ -2519,6 +4552,363 @@ void BlastTick(const Ref& me, std::uint32_t now) {
     if (g_bw.event && static_cast<std::int32_t>(g_bw.deadline - (now + kBlastSettleMs)) > 0) g_bw.deadline = now + kBlastSettleMs;
 }
 
+// ---------------------------------------------------------------- impact lab (v0.23, ini messung_einschuss=1, needs log=1)
+// Kevin 15.12.2026: with automatic fire the impact effect (blood, dust) shows only at about every 3rd-4th shot.
+// recherche-einschuss.md names two explanations: (H) the game's effect history refuses the same effect near a fresh
+// entry, (P) the effect pools are full (our 60-s model particles). This lab tells them apart in one run and shows the
+// price of einschuss_jeder_treffer. READ ONLY: no patch, no cave, no write into the game, nothing per frame - one pass
+// a second (a handful of ReadProcessMemory calls, the largest 12 KiB). Everything below was read again on 15.12.2026
+// with capstone on the exe; every global is resolved by a signature with exactly 1 hit (checked offline), never by a
+// fixed number.
+//  pools - a set bit = slot taken (the allocators take the first 0 bit: not + tzcnt + bts + lock cmpxchg):
+//      effect instances  512: qwords [[0x14A92EA20]+0x400..0x438]   allocator 0x1407B8090 (0x1407B8097-D4), full -> 0
+//      emitter kind 0   1024: qwords [[0x14A92EA28]+0x800..0x878]   allocator 0x14017F570 (0x14017F595-637)
+//      emitter kind 1    512: qwords [[0x14A92EA30]+0x400..0x438]   same function (0x14017F6AD-729)
+//  particles (two buffers, swapped every frame at 0x1403A9250; all at 0x146DCC388): capacity dword [+0] (0x1740 =
+//      5952, 0x14577D173), finished buffer index dword [+0x18], buffer being filled [+0x1C]; per buffer index i:
+//      [+0x20+4i] carried over from the frame before (0x144EBD54A), [+0x28+4i] wishes for new particles and
+//      [+0x30+4i] slots handed out (0x144EAD29C-D6: rest = capacity - (wishes + carried), given = min(wish, rest)).
+//      The lab reads the finished buffer, as the game's own getter 0x1403A90E0 does: "partikel" = slots handed out,
+//      "wunsch" = carried + wishes (above the capacity = emitters got fewer particles than they asked for).
+//  history: switch byte [0x147BBA970] == 1, table pointer [0x147BBA960], 256 entries of 0x30 bytes (aging 0x14556AB20,
+//      insert 0x14108D630, check 0x141325980): +0x00 position (4 floats; world position when the entry has no entity -
+//      the impact way always passes none, 0x14132512E / 0x141325D79), +0x10 entity handle (0x1FFFF = none), +0x14
+//      byte active, +0x15 byte "has entity", +0x18 effect hash, +0x1C sub kind, +0x20 float life of the entry,
+//      +0x24 float age; every frame age += [0x149DD804C], age > life -> active = 0 (0x14556AB7C-8B, 0x14556AC05).
+//  infos: the particle info of an impact comes from 0x1420ABFE0 = binary search (0x140A9EF10) in a sorted list:
+//      pointer [0x149E49600], count u16 [0x149E49608], 16 bytes each {u32 key, u64 info} (built at 0x141E14145-89).
+//      Info: +0x00..+0x14 six effect hashes, +0x18 range, +0x34 history time, +0x38 history radius, +0x3C radius for
+//      the tag at the entity (0x1413250FC, 0x141325539, 0x14132511C; recherche-einschuss.md "Partikel-Info").
+//  shots: the edge counter g_shots of OnShot (IS_PED_SHOOTING every frame, in the mod since v0.2) - no new native.
+// What one pass sees: the pools and the particles exactly; the history only as a snapshot - an entry that came and
+// went between two passes is not counted. "neu" is therefore a lower bound; the life of the entries ("zeit") and
+// how many stand at the same time are exact. "doppelt_im_umkreis" counts entries that have an OLDER active entry of
+// the same effect within the info's radius: the game's check would have refused them, so they can only exist with
+// einschuss_jeder_treffer=1. "geschaetzt" = sum of 1 / zeit over the active impact entries (steady state).
+// Layout of the lines, the "uhr" factor (age gained per real second), the estimate [eigene Loesung].
+constexpr const char* kSigImpFxPool = "4C 8B 0D ?? ?? ?? ?? 41 89 D0 48 89 CA B9 00 08 00 00 41 BA 01 00 00 00 49 8B 81 00 04 00 00 45 31 DB";
+constexpr const char* kSigImpEmPool0 = "4C 8B 0D ?? ?? ?? ?? B9 00 08 00 00 41 BA 01 00 00 00 49 8B 81 00 08 00 00 48 83 F8 FF";
+constexpr const char* kSigImpEmPool1 = "4C 8B 0D ?? ?? ?? ?? B9 00 08 00 00 41 BA 01 00 00 00 49 8B 81 00 04 00 00 48 83 F8 FF";
+constexpr const char* kSigImpHistory =
+    "80 3D ?? ?? ?? ?? 01 0F 85 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? BA 00 01 00 00 45 31 C0 41 B9 FF FF 01 00";
+constexpr const char* kSigImpInfos = "44 0F B7 05 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? 89 C1 48 C1 E8 20 48 69 C9 A7 FA DC 5C";
+constexpr const char* kSigImpParticles = "48 63 05 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 8B 44 81 30 C3";
+constexpr int kImpFxSlots = 512, kImpEm0Slots = 1024, kImpEm1Slots = 512, kImpHistory = 256;
+constexpr std::uint32_t kImpInfoMax = 1024, kImpInfoSlice = 16;
+
+struct ImpEntry {  // one history entry as the game holds it
+    float pos[4];
+    std::uint32_t handle;
+    std::uint8_t active, onThing, pad[2];
+    std::uint32_t hash, sub;
+    float time, age;
+    std::uint8_t rest[8];
+};
+static_assert(sizeof(ImpEntry) == 0x30, "history entry");
+struct ImpKey {
+    std::uint32_t key, pad;
+    std::uint64_t info;
+};
+static_assert(sizeof(ImpKey) == 0x10, "info list entry");
+struct ImpInfoRaw {  // the first 0x40 bytes of a particle info
+    std::uint32_t fx[6];
+    float range;
+    std::uint32_t skip[6];
+    float time, radius, radiusThing;
+};
+static_assert(sizeof(ImpInfoRaw) == 0x40, "particle info");
+struct ImpInfo {
+    std::uint32_t key = 0;
+    float range = 0, time = 0, radius = 0, radiusThing = 0;
+};
+struct ImpSeen {
+    bool active = false;
+    std::uint32_t hash = 0, sub = 0, handle = 0;
+    float age = 0;
+};
+struct ImpactLab {
+    bool on = false, pools = false, particles = false, history = false, infoList = false;
+    std::uintptr_t fxPool = 0, emPool0 = 0, emPool1 = 0, histSwitch = 0, histTable = 0, infoCount = 0, infoPtr = 0, partIndex = 0,
+                   partBase = 0;
+    std::uint32_t passMs = 0, poolLineMs = 0, histLineMs = 0, passes = 0;
+    int fx = -1, em0 = -1, em1 = -1, part = -1;  // as in the last line "einschuss-speicher"
+    int fxBefore = -1;                           // of the pass before (for the line "einschuss-schuesse")
+    int fxPeak = 0, em0Peak = 0, em1Peak = 0, partPeak = 0, wishPeak = 0, partCap = 0, histPeak = 0, twinPeak = 0;
+    int fxFullS = 0, em0FullS = 0, partShortS = 0, shotsSeen = 0, shotsAll = 0;
+    std::uint32_t histNew = 0, histNewGun = 0;
+    bool histBase = false;  // seen[] holds the pass before
+    ImpSeen seen[kImpHistory];
+    // infos
+    std::uintptr_t infoAt = 0;
+    std::uint32_t infoN = 0, infoStable = 0, infoNext = 0, infoBad = 0;
+    int infoDumps = 0;
+    bool infoReading = false, infoDone = false, infoQuiet = false;
+    std::vector<ImpKey> keys;
+    std::vector<ImpInfo> infos;
+    std::unordered_map<std::uint32_t, std::uint32_t> byEffect;  // effect hash -> index in infos (the first info that names it)
+};
+ImpactLab g_imp;
+ImpEntry g_impNow[kImpHistory];
+
+bool ImpactOn() { return g_imp.on; }
+bool RdBlock(std::uintptr_t a, void* out, std::size_t size) {
+    SIZE_T got = 0;
+    return a >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(a), out, size, &got) && got == size;
+}
+// set bits in `words` qwords at [[global] + off]; -1 = not readable
+int ImpBits(std::uintptr_t global, std::uintptr_t off, std::size_t words) {
+    std::uintptr_t P = 0;
+    std::uint64_t w[16] = {};
+    if (!global || words > 16 || !RdOk(global, &P) || !P || !RdBlock(P + off, w, words * 8)) return -1;
+    int n = 0;
+    for (std::size_t i = 0; i < words; ++i) n += static_cast<int>(__popcnt64(w[i]));
+    return n;
+}
+bool ImpParticles(const ImpactLab& s, int* used, int* wish, int* cap) {
+    std::int32_t a = 0, b = 0, c = 0, carried = 0, fresh = 0, u = 0;
+    if (!s.particles || !RdOk(s.partIndex, &a) || (a != 0 && a != 1) || !RdOk(s.partBase, &c) || c <= 0 || c > 1000000) return false;
+    const std::uintptr_t at = s.partBase + 4ull * static_cast<std::uintptr_t>(a);
+    if (!RdOk(at + 0x20, &carried) || !RdOk(at + 0x28, &fresh) || !RdOk(at + 0x30, &u) || !RdOk(s.partIndex, &b) || a != b) return false;
+    if (u < 0 || carried < 0 || fresh < 0 || u > 4 * c) return false;  // a swap between the reads
+    *used = u, *wish = carried + fresh, *cap = c;
+    return true;
+}
+const ImpInfo* ImpInfoOf(std::uint32_t effect) {
+    const auto it = g_imp.byEffect.find(effect);
+    return it == g_imp.byEffect.end() ? nullptr : &g_imp.infos[it->second];
+}
+
+void ResolveImpactLab() {
+    ImpactLab& s = g_imp;
+    if (!g_set.impactLab) return Log("einschuss-messung: aus (ini messung_einschuss=0)");
+    std::uint8_t* hit = nullptr;
+    const int nFx = FindSig(kSigImpFxPool, &hit);
+    if (nFx == 1) s.fxPool = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 3, 4));  // mov r9,[rip+x]
+    const int nEm0 = FindSig(kSigImpEmPool0, &hit);
+    if (nEm0 == 1) s.emPool0 = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 3, 4));
+    const int nEm1 = FindSig(kSigImpEmPool1, &hit);
+    if (nEm1 == 1) s.emPool1 = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 3, 4));
+    const int nHist = FindSig(kSigImpHistory, &hit);
+    if (nHist == 1) {
+        s.histSwitch = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 2, 5));   // cmp byte [rip+x],1
+        s.histTable = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 16, 4));   // mov rax,[rip+x]
+    }
+    const int nInfo = FindSig(kSigImpInfos, &hit);
+    if (nInfo == 1) {
+        s.infoCount = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 4, 4));    // movzx r8d, word [rip+x]
+        s.infoPtr = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 11, 4));     // mov rdx,[rip+x]
+    }
+    const int nPart = FindSig(kSigImpParticles, &hit);
+    if (nPart == 1) {
+        s.partIndex = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 3, 4));    // movsxd rax, dword [rip+x]
+        s.partBase = reinterpret_cast<std::uintptr_t>(RipTarget(hit + 10, 4));    // lea rcx,[rip+x]
+    }
+    s.pools = s.fxPool != 0, s.particles = nPart == 1, s.history = nHist == 1, s.infoList = nInfo == 1;
+    s.on = s.pools || s.emPool0 || s.emPool1 || s.particles || s.history;
+    auto ok = [](int n) { return n == 1 ? "ok" : n == 0 ? "FEHLT (signatur 0 mal)" : "FEHLT (signatur mehrfach)"; };
+    Log("einschuss-messung: %s, nur lesen, 1 lauf je sekunde, zeilen nur bei aenderung; effekt-speicher %s, emitter %s, emitter_art1 %s, "
+        "partikel %s, historie %s, info-liste %s",
+        s.on ? "an" : "aus", ok(nFx), ok(nEm0), ok(nEm1), ok(nPart), ok(nHist), ok(nInfo));
+}
+
+// The info list, once after loading (and again when the list moved, 3 times at most): 16 infos per pass.
+void ImpInfoPass() {
+    ImpactLab& s = g_imp;
+    if (!s.infoList || s.infoQuiet) return;
+    std::uint16_t n = 0;
+    std::uintptr_t at = 0;
+    if (!RdOk(s.infoCount, &n) || !RdOk(s.infoPtr, &at)) return;
+    if (n != s.infoN || at != s.infoAt) {  // the game is (still or again) building the list: start over
+        s.infoN = n, s.infoAt = at, s.infoStable = 0, s.infoReading = false, s.infoDone = false;
+        return;
+    }
+    if (s.infoDone || !n || !at) return;
+    if (!s.infoReading) {
+        if (++s.infoStable < 3) return;  // the same pointer and count in 3 passes
+        if (s.infoDumps >= 3) {
+            s.infoQuiet = true;
+            return Log("einschuss-infos: liste hat sich wieder geaendert - nicht noch einmal gelesen (3 mal ist die grenze)");
+        }
+        const std::uint32_t take = n > kImpInfoMax ? kImpInfoMax : n;
+        s.keys.assign(take, ImpKey{});
+        if (!RdBlock(at, s.keys.data(), take * sizeof(ImpKey))) {
+            s.keys.clear(), s.infoStable = 0;
+            return;
+        }
+        s.infos.clear(), s.byEffect.clear();
+        s.infoNext = 0, s.infoBad = 0, s.infoReading = true;
+        Log("einschuss-infos: liste mit %u eintraegen (gelesen werden %u, je sekunde %u zeilen)", static_cast<unsigned>(n), take,
+            kImpInfoSlice);
+    }
+    for (std::uint32_t k = 0; k < kImpInfoSlice && s.infoNext < s.keys.size(); ++k, ++s.infoNext) {
+        const ImpKey& key = s.keys[s.infoNext];
+        ImpInfoRaw raw{};
+        if (!key.info || !RdBlock(static_cast<std::uintptr_t>(key.info), &raw, sizeof(raw))) {
+            ++s.infoBad;
+            Log("einschuss-info hash=0x%08X unlesbar", key.key);
+            continue;
+        }
+        ImpInfo info;
+        info.key = key.key, info.range = raw.range, info.time = raw.time, info.radius = raw.radius, info.radiusThing = raw.radiusThing;
+        const auto index = static_cast<std::uint32_t>(s.infos.size());
+        s.infos.push_back(info);
+        int effects = 0;
+        for (std::uint32_t fx : raw.fx)
+            if (fx) ++effects, s.byEffect.emplace(fx, index);
+        Log("einschuss-info hash=0x%08X zeit=%.3f s umkreis=%.3f m entfernung=%.1f umkreis_ding=%.3f m effekte=%d (0x%08X 0x%08X 0x%08X "
+            "0x%08X 0x%08X 0x%08X)",
+            key.key, static_cast<double>(raw.time), static_cast<double>(raw.radius), static_cast<double>(raw.range),
+            static_cast<double>(raw.radiusThing), effects, raw.fx[0], raw.fx[1], raw.fx[2], raw.fx[3], raw.fx[4], raw.fx[5]);
+    }
+    if (s.infoNext < s.keys.size()) return;
+    float tLo = 0, tHi = 0, rLo = 0, rHi = 0;
+    for (std::size_t i = 0; i < s.infos.size(); ++i) {
+        const ImpInfo& f = s.infos[i];
+        if (!i || f.time < tLo) tLo = f.time;
+        if (!i || f.time > tHi) tHi = f.time;
+        if (!i || f.radius < rLo) rLo = f.radius;
+        if (!i || f.radius > rHi) rHi = f.radius;
+    }
+    Log("einschuss-infos: fertig, %u gelesen, %u unlesbar, zeit %.3f bis %.3f s, umkreis %.3f bis %.3f m, %u verschiedene effekte",
+        static_cast<unsigned>(s.infos.size()), s.infoBad, static_cast<double>(tLo), static_cast<double>(tHi), static_cast<double>(rLo),
+        static_cast<double>(rHi), static_cast<unsigned>(s.byEffect.size()));
+    s.keys.clear();
+    s.infoReading = false, s.infoDone = true, ++s.infoDumps;
+}
+
+void ImpactTick(const Ref& me, std::uint32_t now) {
+    ImpactLab& s = g_imp;
+    if (!s.on || (s.passMs && now - s.passMs < 1000)) return;
+    const std::uint32_t span = s.passMs ? now - s.passMs : 0;
+    s.passMs = now ? now : 1;
+    ++s.passes;
+    const int shots = g_shots - s.shotsSeen;
+    s.shotsSeen = g_shots, s.shotsAll += shots;
+    ImpInfoPass();
+
+    // pools
+    const int fx = ImpBits(s.fxPool, 0x400, 8), em0 = ImpBits(s.emPool0, 0x800, 16), em1 = ImpBits(s.emPool1, 0x400, 8);
+    int part = -1, wish = -1, cap = 0;
+    if (!ImpParticles(s, &part, &wish, &cap)) part = wish = -1;
+    if (fx > s.fxPeak) s.fxPeak = fx;
+    if (em0 > s.em0Peak) s.em0Peak = em0;
+    if (em1 > s.em1Peak) s.em1Peak = em1;
+    if (part > s.partPeak) s.partPeak = part;
+    if (wish > s.wishPeak) s.wishPeak = wish;
+    if (cap) s.partCap = cap;
+    const bool fxFull = fx >= kImpFxSlots, emFull = em0 >= kImpEm0Slots || em1 >= kImpEm1Slots, partShort = cap && wish > cap;
+    s.fxFullS += fxFull ? 1 : 0, s.em0FullS += emFull ? 1 : 0, s.partShortS += partShort ? 1 : 0;
+    const bool moved = fx != s.fx || em0 != s.em0 || em1 != s.em1 || part - s.part >= 100 || s.part - part >= 100;
+    if (moved && (s.passes == 1 || shots > 0 || fxFull || emFull || partShort || now - s.poolLineMs >= 5000)) {
+        s.poolLineMs = now, s.fx = fx, s.em0 = em0, s.em1 = em1, s.part = part;
+        char p[96] = "";
+        if (part >= 0) std::snprintf(p, sizeof(p), " partikel=%d/%d (hoechst %d, wunsch %d)", part, cap, s.partPeak, wish);
+        Log("einschuss-speicher: effekte=%d/%d (hoechst %d) emitter=%d/%d (hoechst %d) emitter_art1=%d/%d (hoechst %d)%s%s%s%s", fx,
+            kImpFxSlots, s.fxPeak, em0, kImpEm0Slots, s.em0Peak, em1, kImpEm1Slots, s.em1Peak, p, fxFull ? " EFFEKTE_VOLL" : "",
+            emFull ? " EMITTER_VOLL" : "", partShort ? " PARTIKEL_GEKUERZT" : "");
+    }
+
+    // history
+    int active = 0, activeGun = 0, fresh = 0, freshGun = 0, twins = 0, clockN = 0;
+    double clockSum = 0, rate = 0;
+    bool read = false;
+    if (s.history) {
+        std::uint8_t sw = 0;
+        std::uintptr_t T = 0;
+        read = RdOk(s.histSwitch, &sw) && sw == 1 && RdOk(s.histTable, &T) && T && RdBlock(T, g_impNow, sizeof(g_impNow));
+    }
+    if (!read) s.histBase = false;
+    else {
+        int order[kImpHistory], guns[64], gunN = 0;
+        for (int i = 0; i < kImpHistory; ++i) {
+            const ImpEntry& e = g_impNow[i];
+            ImpSeen& o = s.seen[i];
+            if (e.active) {
+                const ImpInfo* info = ImpInfoOf(e.hash);
+                order[active++] = i;
+                if (info) {
+                    ++activeGun;
+                    if (e.time > 0.02f) rate += 1.0 / static_cast<double>(e.time);
+                    if (!e.onThing && gunN < 64) guns[gunN++] = i;
+                }
+                const bool same = o.active && o.hash == e.hash && o.sub == e.sub && o.handle == e.handle && e.age >= o.age;
+                if (same && e.age > o.age) clockSum += static_cast<double>(e.age - o.age), ++clockN;
+                if (!same && s.histBase) ++fresh, freshGun += info ? 1 : 0;
+            }
+            o.active = e.active != 0, o.hash = e.hash, o.sub = e.sub, o.handle = e.handle, o.age = e.age;
+        }
+        // an entry with an older active entry of the same effect inside the info's radius: the game's check
+        // (0x141325980: same hash, same sub kind, no entity, distance^2 < radius^2) would have refused it
+        for (int a = 0; a < gunN; ++a) {
+            const ImpEntry& e = g_impNow[guns[a]];
+            const float r = ImpInfoOf(e.hash)->radius;
+            bool twin = false;
+            for (int b = 0; b < gunN && !twin; ++b) {
+                const ImpEntry& f = g_impNow[guns[b]];
+                if (a == b || f.hash != e.hash || f.sub != e.sub || f.age <= e.age) continue;
+                const float dx = e.pos[0] - f.pos[0], dy = e.pos[1] - f.pos[1], dz = e.pos[2] - f.pos[2];
+                twin = dx * dx + dy * dy + dz * dz < r * r;
+            }
+            twins += twin ? 1 : 0;
+        }
+        if (active > s.histPeak) s.histPeak = active;
+        if (twins > s.twinPeak) s.twinPeak = twins;
+        s.histNew += static_cast<std::uint32_t>(fresh), s.histNewGun += static_cast<std::uint32_t>(freshGun);
+        if (!s.histBase) Log("einschuss-historie: erste lesung, aktiv=%d/%d (einschuss-effekte %d)", active, kImpHistory, activeGun);
+        else if (shots > 0 || freshGun > 0 || (fresh > 0 && now - s.histLineMs >= 5000)) {
+            s.histLineMs = now;
+            // the youngest first, entries of impact effects before all others
+            std::sort(order, order + active, [](int a, int b) {
+                const bool ga = ImpInfoOf(g_impNow[a].hash) != nullptr, gb = ImpInfoOf(g_impNow[b].hash) != nullptr;
+                return ga != gb ? ga : g_impNow[a].age != g_impNow[b].age ? g_impNow[a].age < g_impNow[b].age : a < b;
+            });
+            const auto mp = N::GET_ENTITY_COORDS(me, false);
+            char list[640] = "";
+            std::size_t at = 0;
+            for (int k = 0; k < active && k < 4 && at + 150 < sizeof(list); ++k) {
+                const ImpEntry& e = g_impNow[order[k]];
+                const ImpInfo* info = ImpInfoOf(e.hash);
+                char dist[24] = "am_ding", inf[64] = "info=-";
+                if (!e.onThing) {
+                    const float dx = e.pos[0] - mp.x, dy = e.pos[1] - mp.y, dz = e.pos[2] - mp.z;
+                    std::snprintf(dist, sizeof(dist), "%.1f m", static_cast<double>(std::sqrt(dx * dx + dy * dy + dz * dz)));
+                }
+                if (info) std::snprintf(inf, sizeof(inf), "info=0x%08X umkreis=%.2f m", info->key, static_cast<double>(info->radius));
+                at += static_cast<std::size_t>(std::snprintf(list + at, sizeof(list) - at,
+                                                             "%shash=0x%08X alter=%.2f s zeit=%.2f s abstand_zum_spieler=%s %s", k ? " | " : "",
+                                                             e.hash, static_cast<double>(e.age), static_cast<double>(e.time), dist, inf));
+            }
+            char clock[16] = "?";
+            if (clockN && span) std::snprintf(clock, sizeof(clock), "%.2f", clockSum / clockN / (static_cast<double>(span) / 1000.0));
+            Log("einschuss-historie: aktiv=%d/%d neu=+%d (einschuss-effekte: aktiv=%d neu=+%d doppelt_im_umkreis=%d) uhr=%s, juengste: %s",
+                active, kImpHistory, fresh, activeGun, freshGun, twins, clock, active ? list : "-");
+        }
+        s.histBase = true;
+    }
+
+    // shots of the player against new effects
+    if (shots > 0 && span) {
+        char fxText[24] = "?", hist[96] = "historie unlesbar";
+        if (fx >= 0 && s.fxBefore >= 0) std::snprintf(fxText, sizeof(fxText), "%+d", fx - s.fxBefore);
+        if (read)
+            std::snprintf(hist, sizeof(hist), "historie neu=+%d (einschuss-effekte +%d, aktiv %d, doppelt_im_umkreis %d)", fresh, freshGun,
+                          activeGun, twins);
+        Log("einschuss-schuesse: +%d in %.1f s, %s, effekte %s (jetzt %d/%d), geschaetzt %.1f einschuss-effekte je s, sperre=%s", shots,
+            static_cast<double>(span) / 1000.0, hist, fxText, fx, kImpFxSlots, rate, ImpactAllOn() ? "aus (patch)" : "original");
+    }
+    s.fxBefore = fx;
+}
+
+void ImpactBalance() {
+    const ImpactLab& s = g_imp;
+    Log("bilanz-einschuss: laeufe=%u schuesse=%d historie_neu=%u einschuss_effekte_neu=%u historie_hoechst=%d/%d doppelt_hoechst=%d "
+        "effekte_hoechst=%d/%d emitter_hoechst=%d/%d emitter_art1_hoechst=%d/%d partikel_hoechst=%d/%d wunsch_hoechst=%d "
+        "sekunden_effekte_voll=%d sekunden_emitter_voll=%d sekunden_partikel_gekuerzt=%d infos=%u jeder_treffer=%d",
+        s.passes, s.shotsAll, s.histNew, s.histNewGun, s.histPeak, kImpHistory, s.twinPeak, s.fxPeak, kImpFxSlots, s.em0Peak, kImpEm0Slots,
+        s.em1Peak, kImpEm1Slots, s.partPeak, s.partCap, s.wishPeak, s.fxFullS, s.em0FullS, s.partShortS,
+        static_cast<unsigned>(s.infos.size()), ImpactAllOn() ? 1 : 0);
+}
+
 const char* const kNeeds[] = {"PLAYER_PED_ID", "GET_ENTITY_COORDS", "IS_ENTITY_DEAD", "IS_PED_SHOOTING", "GET_PLAYER_INDEX",
                               "IS_PLAYER_FREE_AIMING_AT_ENTITY", "GET_CURRENT_PED_WEAPON", "GET_WEAPONTYPE_GROUP",
                               "GET_PED_CAUSE_OF_DEATH", "IS_PED_RAGDOLL", "IS_EXPLOSION_IN_SPHERE", "GET_ENTITY_HEALTH"};
@@ -2543,16 +4933,23 @@ void MeasureLoop() {
         if (Valid(me)) {
             if ((g_carLab || g_roll) && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now), ArmRoll(now);
             if (g_blastTrack) BlastTick(me, now);  // before TrackDeaths: its probes then hold values of an earlier frame
-            if (now - lastTick >= kTickMs) lastTick = now, SetCavePlayer(me), SetRollPlayer(me), TrackDeaths(me, now);
+            if (now - lastTick >= kTickMs) lastTick = now, SetCavePlayer(me), SetRollPlayer(me), SetHitPlayer(me), TrackDeaths(me, now);
             if (N::IS_PED_SHOOTING(me)) OnShot(me, now);  // only true in the frame of the shot
-            if (g_limbLab) {
+            if (g_hitLab) HitTick(now);  // v0.16.2: behind OnShot, before the scan below (the window keeps the older values)
+            if (g_limbLab || g_hitLab) {
                 const bool scan = now - lastLab >= 100;
                 if (scan) lastLab = now;
                 LimbLab(me, now, scan);
             }
+            ImpactTick(me, now);  // v0.23: read only, one pass a second
         }
+        KeepHeadThreshold(now);
+        KeepLimbThreshold(now);  // v0.17, before the watch: its line "schwellen-wechsel" then shows our write
+        WatchThresholds(now);
         KeepGoreFactors(now);
         RotateBlastLimb(now);
+        StrengthTick(now);  // v0.18: keys + box, behind the table check
+        PStartTick(now);    // v0.22: one read of the particle start counter, a line per second at most
         shvi::wait(0);
     }
 }
@@ -2568,20 +4965,33 @@ void ScriptMain(void*) {
     Log("gestartet (leichen_fenster_s=%d, log=%d, gore_explosion=%.1f, gore_kugeln=%.1f, explosion_reichweite=%.1f, "
         "explosion_chance=%.1f, fahrzeug_x3=%d, fahrzeug_wurf=%s, fahrzeug_immer=%d, fahrzeug_aufprall=%d, fahrzeug_ganzes_glied=%s, "
         "messung_fahrzeug=%d, explosion_glieder=%d, explosion_gezielt=%d, messung_explosion=%d, explosion_mehrere_glieder=%d, "
-        "explosion_glied_teile=%s, explosion_ansatz=%d, fahrzeug_wurf_glied=%s, fahrzeug_abriss_ab_kmh=%d)",
+        "explosion_glied_teile=%s, explosion_ansatz=%d, fahrzeug_wurf_glied=%s, fahrzeug_abriss_ab_kmh=%d, tabellen_log=%d, "
+        "messung_glieder=%d, messung_treffer=%d, treffer_tabelle=%d, treffer_bruch_stufe=%d, treffer_schwelle=%s, staerke_tasten=%d, "
+        "brocken_partikel_s=%d, leiche_tragen_trotz_glied=%d, brocken_partikel_code=%d, brocken_partikel_nur_gameobject=%d, "
+        "messung_partikel_start=%d, messung_einschuss=%d, einschuss_jeder_treffer=%d)",
         g_set.windowS, g_set.log ? 1 : 0, g_set.boomFactor, g_set.bulletFactor, g_set.boomRange, g_set.boomChance,
         g_set.carX3 ? 1 : 0, g_set.carFull ? "voll" : "3", g_set.carAlways ? 1 : 0, g_set.carImpact ? 1 : 0,
         g_set.carWhole == 2 ? "immer" : g_set.carWhole == 1 ? "halb" : "0", g_set.carLab ? 1 : 0, g_set.blastLimbs ? 1 : 0,
         g_set.blastAimed ? 1 : 0, g_set.blastLab ? 1 : 0, g_set.caveLimbs, g_set.caveAllPieces ? "alle" : "ansatz",
-        g_set.blastAttach ? 1 : 0, g_set.rollLimb == 2 ? "halb" : g_set.rollLimb ? "1" : "0", g_set.rollKmh);
+        g_set.blastAttach ? 1 : 0, g_set.rollLimb == 2 ? "halb" : g_set.rollLimb ? "1" : "0", g_set.rollKmh, g_set.dumpTables ? 1 : 0,
+        g_set.limbLab ? 1 : 0, g_set.hitLab ? 1 : 0, g_set.hitTable ? 1 : 0, g_set.hitBreak ? 1 : 0, g_set.hitThreshold ? "auto" : "0",
+        g_set.strKeys ? 1 : 0, g_set.lifeSec, g_set.carryFix, g_set.lifeCode ? 1 : 0, g_set.lifeOnlyObj ? 1 : 0, g_set.startLab ? 1 : 0,
+        g_set.impactLab ? 1 : 0, g_set.impactAll ? 1 : 0);
+    // v0.17: Kevin's numbers, read before anything of the game is touched (the simulator test checks this line)
+    // v0.18: the shot count of the strength box, checked against numbers counted by hand (the simulator test expects "ok")
+    Log(HitShotSelfTest() ? "staerke-selbsttest: ok (schuesse je koerperteil, 2 gruppen x 3 stufen)"
+                          : "staerke: FEHLER selbsttest - die rechnung schuesse je koerperteil stimmt nicht mit den festen zahlen");
+    if (g_set.hitTable) LoadHitTable(std::string(dir) + "treffer-tabelle.ini");
+    else Log("treffer-tabelle: aus (ini treffer_tabelle=0) - tabellen, kuerzung und schwelle wie in v0.16.2");
     const std::uint32_t build = shvi::api()->game_build ? shvi::api()->game_build() : 0;
     if (!FindGameModule(build, &g_mod)) {
         Log("FEHLER spiel-modul mit build %u nicht gefunden - nichts geaendert", build);
         for (;;) shvi::wait(1000);
     }
     ApplyCorpseWindow();
+    g_hitOn = g_set.hitTable;
     const bool tables = (g_set.boomFactor != 1.0f || g_set.bulletFactor != 1.0f || g_set.dumpTables || g_set.openTopBoom ||
-                         g_set.openTopGun || g_set.boomRange != 1.0f || g_set.boomChance != 1.0f) &&
+                         g_set.openTopGun || g_set.boomRange != 1.0f || g_set.boomChance != 1.0f || g_hitOn) &&
                         ResolveStores();
     if (g_set.carX3) ApplyCarRoll();
     else Log("fahrzeug-wurf: aus (ini fahrzeug_x3=0) - wurf wie im original");
@@ -2598,40 +5008,86 @@ void ScriptMain(void*) {
     else Log("explosion-mehrere-glieder: aus (ini explosion_mehrere_glieder=0) - eine explosion trennt hoechstens ein stueck, wie im original");
     if (g_set.rollLimb) ApplyRollCave();
     else Log("fahrzeug-wurf-glied: aus (ini fahrzeug_wurf_glied=0) - der fahrzeug-wurf setzt nur den bruch, wie im original");
+    // v0.17: LAST of the three patches in this code area - the signatures of explosion_ansatz and fahrzeug_wurf_glied
+    // contain the 8 bytes this cave replaces, so they had to be resolved (and written) first
+    if (g_hitOn) ApplyHitCave();
+    StrengthInit(dir);  // v0.18: the level is set before the first table pass
+    bool thresholdsResolved = false;
+    if (g_hitOn && g_set.hitThreshold && g_hit) {
+        ResolveThresholds(), thresholdsResolved = true;
+        if (g_thrLimb) g_thrWant = g_hitLim.threshold;
+        else Log("treffer-schwelle: FEHLER adresse der spiel-schwelle nicht gefunden - nichts geaendert (stufen unter 100 punkten nur per zufall)");
+        if (g_thrWant)
+            Log("treffer-schwelle: auto, ziel %d (kleinste grenze); wird gesetzt, sobald das spiel seine schwelle angelegt hat (waechter gesetzt)",
+                g_thrWant);
+    } else if (g_hitOn)
+        Log("treffer-schwelle: aus (%s) - glieder-schwelle des spiels bleibt (100), stufen darunter beginnen erst bei ihr oder per zufall",
+            g_hit ? "ini treffer_schwelle=0" : "hoehle nicht drin");
+    if (g_hitOn && g_set.headThreshold) {  // v0.17.1: independent of the cave - the head way has no cut
+        if (!thresholdsResolved) ResolveThresholds(), thresholdsResolved = true;
+        if (g_thrHead) g_headWant = g_hitCfg.head;
+        else Log("kopf-schwelle: FEHLER adresse der kopf-schwelle nicht gefunden - nichts geaendert (kopf bleibt bei 100 punkten)");
+        if (g_headWant)
+            Log("kopf-schwelle: an, ziel %d; wird gesetzt, sobald das spiel seine schwelle angelegt hat (waechter gesetzt)", g_headWant);
+    } else if (g_hitOn)
+        Log("kopf-schwelle: aus (ini kopf_schwelle=0) - kopf-schwelle des spiels bleibt (100)");
+    ApplyPStartCave();  // v0.22: the life span on its way into a new particle (8 bytes): counts, and limits with brocken_partikel_code=1
+    ApplyCarryFix();  // v0.21: one compare value (4 bytes), works with and without the measurement
+    ApplyImpactAll(); // v0.23: the history refusal of a weapon impact effect (6 bytes), works with and without the measurement
     const bool needBlasts = g_aimOn || (g_caveAlt && g_cave);  // both move on after a blast that was seen
     if (!g_set.log) {
         // v0.13: the aimed bone needs to see blasts, also without the measurement: then 3 natives per frame, no log lines
         if (needBlasts) ResolveBlastTracker();
         bool natives = false;
         const bool needSpeed = g_roll && g_set.rollKmh > 0;  // v0.16: the vehicle-roll cave is armed by the player's speed
-        std::uint32_t lastSpeed = 0;
+        std::uint32_t lastSpeed = 0, slowMs = 0, every = 0;
         for (;;) {
             const std::uint32_t now = NowMs();
-            if (tables) KeepGoreFactors(now);
-            RotateBlastLimb(now);
-            if ((needBlasts || g_cave || g_roll) && !natives)
-                natives = shvi::native_exists("PLAYER_PED_ID") && shvi::native_exists("GET_ENTITY_COORDS") &&
-                          shvi::native_exists("IS_EXPLOSION_IN_SPHERE") && shvi::native_exists("IS_ENTITY_DEAD");
-            if (natives) {
-                const Ref me = N::PLAYER_PED_ID();
-                if (Valid(me)) {
-                    SetCavePlayer(me);  // v0.14: the cave never adds pieces to the player
-                    SetRollPlayer(me);
-                    if (needBlasts) BlastTick(me, now);
-                    if (needSpeed && !g_hasSpeed)
-                        g_hasSpeed = shvi::native_exists("GET_ENTITY_SPEED") && shvi::native_exists("GET_VEHICLE_PED_IS_USING");
-                    if (needSpeed && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now), ArmRoll(now);
+            // v0.18: with the strength keys the fiber wakes every frame (keys, box); everything else keeps its old pace
+            if (!g_strOn || !slowMs || now - slowMs >= every) {
+                slowMs = now ? now : 1;
+                if (tables) KeepGoreFactors(now);
+                KeepLimbThreshold(now);
+                KeepHeadThreshold(now);
+                RotateBlastLimb(now);
+                if ((needBlasts || g_cave || g_roll || g_hit) && !natives)
+                    natives = shvi::native_exists("PLAYER_PED_ID") && shvi::native_exists("GET_ENTITY_COORDS") &&
+                              shvi::native_exists("IS_EXPLOSION_IN_SPHERE") && shvi::native_exists("IS_ENTITY_DEAD");
+                if (natives) {
+                    const Ref me = N::PLAYER_PED_ID();
+                    if (Valid(me)) {
+                        SetCavePlayer(me);  // v0.14: the cave never adds pieces to the player
+                        SetRollPlayer(me);
+                        SetHitPlayer(me);
+                        if (needBlasts) BlastTick(me, now);
+                        if (needSpeed && !g_hasSpeed)
+                            g_hasSpeed = shvi::native_exists("GET_ENTITY_SPEED") && shvi::native_exists("GET_VEHICLE_PED_IS_USING");
+                        if (needSpeed && g_hasSpeed && now - lastSpeed >= 100) lastSpeed = now, SampleSpeed(me, now), ArmRoll(now);
+                    }
                 }
+                every = natives && needBlasts ? 0 : (g_blastBone || needSpeed || (g_thrWant && !g_thrOurs) || (g_headWant && !g_headOurs)) ? 100 : 1000;
             }
-            shvi::wait(natives && needBlasts ? 0 : (g_blastBone || needSpeed) ? 100 : 1000);
+            StrengthTick(now);
+            shvi::wait(g_strOn ? 0 : every);
         }
     }
     g_limbLab = g_set.limbLab;
-    if (g_limbLab) ResolveComponent();
+    g_hitLab = g_set.hitLab;
+    if (g_limbLab || g_hitLab) ResolveComponent();  // on failure it switches the limb lab off; the hit lab follows below
     g_carLab = g_set.carLab;
     if (g_carLab) ResolveCarLab();
     g_blastLab = g_set.blastLab;
     if (g_blastLab || needBlasts) ResolveBlastTracker();
+    // v0.16.2 measuring build: the limit watch and the hit lab
+    if ((g_set.hitLab || g_set.dumpTables) && !thresholdsResolved) ResolveThresholds();
+    if (g_hitLab && !g_cPool) g_hitLab = false, Log("treffer-messung: aus (zaehler-komponente nicht gefunden, siehe glieder-labor)");
+    if (g_hitLab) {
+        ResolveParts();
+        Log("treffer-messung: an, umkreis %.0f m, hoechstens %u peds je schuss, fenster %u ms nach dem letzten schuss (laengstens %u ms), "
+            "abtastung je bild, vorher-wert aus dem 100-ms-takt, teile-maske %s",
+            kHitRadius, static_cast<unsigned>(kHitMaxPeds), kHitWaitMs, kHitMaxMs, g_partsTable ? "ok" : "unbekannt");
+    }
+    ResolveImpactLab();  // v0.23, read only
     MeasureLoop();
 }
 
@@ -2641,10 +5097,19 @@ extern "C" SHVI_PLUGIN_EXPORT int shvi_plugin_load(const shvi_api* a) {
     if (!a || a->abi_major != SHVI_ABI_MAJOR || !a->log || !a->script_register || !a->script_wait) return SHVI_E_ABI_MISMATCH;
     shvi::api() = a;
     Log("geladen v%s (ABI %u.%u)", MOD_VERSION, a->abi_major, a->abi_minor);  // REGELN 3.9: first line
+    // v0.18: key callback for the strength keys, registered here like the trainer does (plugin_main.cpp:48). It does
+    // nothing until ScriptMain has set the two keys. A host without it only loses the keys (line "staerke: FEHLER").
+    g_strKeyboard = SHVI_API_HAS(a, keyboard_register) && a->keyboard_register && a->keyboard_register(&StrengthOnKey, nullptr) == SHVI_OK;
     return a->script_register(SHVI_THIS_MODULE, ScriptMain, nullptr);
 }
 
 extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
+    RestorePStartCave();    // v0.22: the 8 bytes at the life span of a new particle (own code area, order free)
+    RestoreCarryFix();      // v0.21: the compare value of the carry offer (own code area, order free)
+    RestoreImpactAll();     // v0.23: the 6 bytes of the history refusal (own code area, order free)
+    RestoreHitCave();       // v0.17 first: the 8 bytes at the cut (the two patches next to it hold them in their signatures)
+    RestoreLimbThreshold(); // and the game's limb limit
+    RestoreHeadThreshold(); // and its head limit (v0.17.1)
     RestoreCorpseWindow();  // the game gets its original 10 s back
     RestoreGoreFactors();   // and its original gore tables
     RestoreBlastLimbs();    // and skel_root for blasts

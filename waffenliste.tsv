@@ -1,0 +1,199 @@
+# waffenliste.tsv - erzeugt von werkzeug\log-auswerten.py aus den Zeilen 'better-gore: waffe-kv' in D:/VIctory-scripthook/shvi/shvi.log
+# Eine Zeile je Waffe und Variante. kz = Kennzeichen-Byte [[W+0x30]+0x10]+0x16E; kz08 = sofort sicher (0x14150B430),
+# kz10 = Regelbaum, kz20 = Kuerzung ...8007, kz40 = glied_ansatz; kopf_chance = GD+0x10; alle_teile = GD+0xC.
+# Stufen mit '/' getrennt, schwaechste zuerst; *_original = Werte des Spiels, ohne = mit den Faktoren des Mods.
+# im_log=0: Name aus fertig\notwehr\src\weapon_list.inc, zu dem es im Log keine Zeile gab. Nicht von Hand aendern.
+waffe	name	kategorie_envi	kategorie	gruppe	gruppe_name	variante	art	klasse	tabelle	kz	kz08	kz10	kz20	kz40	alle_teile	kopf_chance	stufen	grenze	chance	zuwachs	grenze_original	chance_original	zuwachs_original	im_log
+0015E293				5C4C5883	thrown	04D38FCA	3	explosion	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+01B42DD9	Kozlov Hind	3	Sturmgewehre	39D5C192	rifle	B09F49E3	4	kugel	23D20805	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+0208AC5F	Golf Club	0	Nahkampf	D49321D4		E7B4CF35	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+0208AC5F	Golf Club	0	Nahkampf	D49321D4		4D500A59	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+027DF103	Sledgehammer	0	Nahkampf	D49321D4		43AF7825	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+0555971D				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+05671924				A00FC1E4	unarmed	C823661D	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+0D058A12				24EE960D		6314A66E	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+117C38E9				A00FC1E4	unarmed	9D49B5B9	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+12913194				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+13A8DC79	Fortune & Son Laird 350	6	Scharfschuetzengewehre	B7BBD827	sniper	90EF6300	4	kugel	FC160F9A	0x00	0	0	0	0	0	-1.0000	4	10/20/60/120	1.0000/0.7000/0.3500/0.1000	100/75/34/34	10/20/60/120	1.0000/0.7000/0.3500/0.1000	100/75/34/34	1
+13A8DC79	Fortune & Son Laird 350	6	Scharfschuetzengewehre	B7BBD827	sniper	CEB9DB02	5	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+153CA05F				00000000		F3FFD680	7	explosion	keine	0x18	1	1	0	0	unbekannt	unbekannt	0							1
+163B0DF6				00000000		9C74DFB8	7	explosion	4EE33BD6	0x18	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+1CDD313E	Hillinger Heathen	3	Sturmgewehre	39D5C192	rifle	9DF148D2	4	kugel	23D20805	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+1D1EABBB	Golf Club	0	Nahkampf	D49321D4		E7B4CF35	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+1D1EABBB	Golf Club	0	Nahkampf	D49321D4		4D500A59	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+1F1A340C	Fillet Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+1FEF3CBD	Hauners H-AT	7	Schwere Waffen	992827F7		39D507AD	7	explosion	4EE33BD6	0x18	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+1FEF3CBD	Hauners H-AT	7	Schwere Waffen	992827F7		F91A6EC4	7	explosion	4EE33BD6	0x18	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+218CBD7D	Girardi Verro	4	Schrotflinten	33431399	shotgun	6879459E	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+2335D2E1				00000000		50325BB0	17	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+241C85A2	Wortham W-10	2	Maschinenpistolen	C6E9A5C5	smg	76027E29	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+25AE43EE				00000000		76CF8CE0	12	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+25DCBACC	Pool Cue	0	Nahkampf	D49321D4		493FBA10	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+25DCBACC	Pool Cue	0	Nahkampf	D49321D4		24D04744	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+25EAE03C	Sticky Bomb	8	Wurfwaffen	5C4C5883	thrown	CAB74455	7	explosion	4EE33BD6	0x00	0	0	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+27F25C0E				00000000		962B08BE	7	explosion	4EE33BD6	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+298D4E30	Duke 556	3	Sturmgewehre	39D5C192	rifle	96866E15	4	kugel	23D20805	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+298D4E30	Duke 556	3	Sturmgewehre	39D5C192	rifle	89F1C0E4	5	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+29E48687	Baseball Bat	0	Nahkampf	D49321D4		8FB6A68F	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+29EB8AE0	Fairview Kalinga .50	1	Pistolen	18D5FA97	pistol	A151AD28	4	kugel	FBBDDDD9	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	35/20/15	5/15/25	0.0000/0.0000/0.0000	35/20/15	1
+29EB8AE0	Fairview Kalinga .50	1	Pistolen	18D5FA97	pistol	5C27EA7E	4	kugel	FBBDDDD9	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	35/20/15	5/15/25	0.0000/0.0000/0.0000	35/20/15	1
+2A840BC3				00000000		65EE1D6F	0	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+2ADA4BA0	Pipe Wrench	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+2B14D923	Golf Club	0	Nahkampf	D49321D4		E7B4CF35	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+2B14D923	Golf Club	0	Nahkampf	D49321D4		4D500A59	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+2E1BE8A9				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+2E40179C	Girardi AZ1200	4	Schrotflinten	33431399	shotgun	6879459E	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+2EDAFB4B	Pipe	0	Nahkampf	D49321D4		8FB6A68F	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+2F824957	Fairview FF-SR	6	Scharfschuetzengewehre	B7BBD827	sniper	9BF2A1F2	4	kugel	196BCBA8	0x00	0	0	0	0	0	-1.0000	4	10/20/60/120	1.0000/0.7000/0.3500/0.3500	100/75/51/34	10/20/60/120	1.0000/0.7000/0.3500/0.3500	100/75/51/34	1
+2F98FEF7				00000000		63DA2FDD	0	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+300AEA9F	Football	9	Sonstiges	DCE4BB7D		0B87B775	1	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+304358ED	Baton	0	Nahkampf	D49321D4		92B5C74F	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+33B3A657				00000000		9C74DFB8	7	explosion	4EE33BD6	0x18	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+362C337E	Girardi ES9	1	Pistolen	18D5FA97	pistol	3BBC84DF	4	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+362C337E	Girardi ES9	1	Pistolen	18D5FA97	pistol	BE7C7409	5	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+36570765				A00FC1E4	unarmed	9A97FE1F	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+38CAF4D1				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+3A7F4DE1	Shrewsbury Drifter	4	Schrotflinten	33431399	shotgun	963EC1C6	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+3B209582	Deever Tech DSG	2	Maschinenpistolen	C6E9A5C5	smg	9C824671	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+3BB4EDF6	Claw Hammer	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+3DB03763	Shrewsbury SM-69	6	Scharfschuetzengewehre	B7BBD827	sniper	809EA3DD	4	kugel	FC160F9A	0x00	0	0	0	0	0	-1.0000	4	10/20/60/120	1.0000/0.7000/0.3500/0.1000	100/75/34/34	10/20/60/120	1.0000/0.7000/0.3500/0.1000	100/75/34/34	1
+3DEF9F33	Switchblade	0	Nahkampf	D49321D4		D554A398	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+402A95E0				00000000		17D653BE	8	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+40C2BFB8	Wortham WCR1	1	Pistolen	BE5B8969		2D2F665C	4	andere	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+42A2194A	Schlamm DW-9	2	Maschinenpistolen	C6E9A5C5	smg	334CF39C	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+44B3E022	Spade	0	Nahkampf	D49321D4		8FB6A68F	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+48281305	Wheee Disc	9	Sonstiges	DCE4BB7D		4844BA81	1	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+4969611C	Combat Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+49D27B05				A00FC1E4	unarmed	D34A806D	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+4C9EF866				00000000		23AB5B8A	10	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+4E585B87				00000000		F3FFD680	7	explosion	keine	0x18	1	1	0	0	unbekannt	unbekannt	0							1
+517AB3F0	Molotov	8	Wurfwaffen	5C4C5883	thrown	2FEE5748	8	explosion	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+51F46B13				A00FC1E4	unarmed	C4A74B8D	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+535741A4	Wrench	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+5595784F				A00FC1E4	unarmed	59439812	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+5694B416	Wortham W-22	6	Scharfschuetzengewehre	39D5C192	rifle	054B930E	4	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+573FE73A	Claw Hammer	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+57DF654F	Shovel	0	Nahkampf	D49321D4		8FB6A68F	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+5875B5DC	Klose K17	1	Pistolen	18D5FA97	pistol	C19BA56C	4	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+5875B5DC	Klose K17	1	Pistolen	18D5FA97	pistol	3EE9E34B	5	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+58A6DAA2	Klose K17 MCD	1	Pistolen	18D5FA97	pistol	C19BA56C	4	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+58A6DAA2	Klose K17 MCD	1	Pistolen	18D5FA97	pistol	3EE9E34B	5	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+5909133F				00000000		5FC65D27	15	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+59AF43D5				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+5AAE9333				00000000		03DFDB74	4	andere	432559EC	0x00	0	0	0	0	0	-1.0000	1	200	1.0000	100	200	1.0000	100	1
+5DD5E66D	Kozlov KZ-59	3	Sturmgewehre	39D5C192	rifle	B09F49E3	4	kugel	23D20805	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+5DDF8E20	Hauners H-AT	7	Schwere Waffen	992827F7		39D507AD	7	explosion	4EE33BD6	0x18	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+5DDF8E20	Hauners H-AT	7	Schwere Waffen	992827F7		F91A6EC4	7	explosion	4EE33BD6	0x18	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+5EA6E528	BZI Vatra	2	Maschinenpistolen	C6E9A5C5	smg	0E759D38	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+62315124	Kozlov KVGA-12	4	Schrotflinten	33431399	shotgun	94EF381C	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+63701876	Duke 1922	1	Pistolen	18D5FA97	pistol	BB3A4EE1	4	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+63900E61	Duke Mustang .357	1	Pistolen	BE5B8969		1664CF88	4	andere	A6601DDB	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.2000/0.0000/0.0000	25/20/10	5/15/25	0.2000/0.0000/0.0000	25/20/10	1
+6531E559	Wrench	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+665A20B5	Basketball	9	Sonstiges	DCE4BB7D		A28D1514	1	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+6AF53031				00000000		3ECD188E	4	andere	432559EC	0x00	0	0	0	0	0	-1.0000	1	200	1.0000	100	200	1.0000	100	1
+6B992EEE	Hunting Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+6D3C24F6	Golf Club	0	Nahkampf	D49321D4		E7B4CF35	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+6D3C24F6	Golf Club	0	Nahkampf	D49321D4		4D500A59	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+6EE185AC	Mason & Keen Longshot	4	Schrotflinten	33431399	shotgun	01742BA0	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+7115D13A	Deever Tech GLR40	7	Schwere Waffen	992827F7		D48DC582	7	explosion	4EE33BD6	0x1F	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+72E7B75C	Mallet	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+73C0E6BD	Fortune & Son Gorse 425	4	Schrotflinten	33431399	shotgun	892B58A7	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+73C0E6BD	Fortune & Son Gorse 425	4	Schrotflinten	33431399	shotgun	35D5873D	5	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+74FBF8D2	Golf Club	0	Nahkampf	D49321D4		E7B4CF35	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+74FBF8D2	Golf Club	0	Nahkampf	D49321D4		4D500A59	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+750A50D2				00000000		F3FFD680	7	explosion	keine	0x18	1	1	0	0	unbekannt	unbekannt	0							1
+7635EFA6				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+77080F3E	Wortham W-14	6	Scharfschuetzengewehre	39D5C192	rifle	FA85D0E2	4	kugel	5E270EC8	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+7834603F				5C4C5883	thrown	04D38FCA	3	explosion	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+78F78BAD	AdB PD-90	2	Maschinenpistolen	C6E9A5C5	smg	0ADBDDFA	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+796A1F2A	Hawk & Little Morgan	1	Pistolen	BE5B8969		ADEE6EBA	4	andere	A6601DDB	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.2000/0.0000/0.0000	25/20/10	5/15/25	0.2000/0.0000/0.0000	25/20/10	1
+7B806ACE	Tennis Racket	0	Nahkampf	D49321D4		7F61950A	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+7B806ACE	Tennis Racket	0	Nahkampf	D49321D4		57A2C9A0	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+7CE5574E				A00FC1E4	unarmed	C2745300	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+7F0243FE	Pistol	1	Pistolen	18D5FA97	pistol	A151AD28	4	kugel	FBBDDDD9	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	35/20/15	5/15/25	0.0000/0.0000/0.0000	35/20/15	1
+7F0243FE	Pistol	1	Pistolen	18D5FA97	pistol	5C27EA7E	4	kugel	FBBDDDD9	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	35/20/15	5/15/25	0.0000/0.0000/0.0000	35/20/15	1
+817F229B	Zhang Wu Type 9	2	Maschinenpistolen	C6E9A5C5	smg	61A89F7A	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+82ACE2D4	Flash Grenade	8	Wurfwaffen	5C4C5883	thrown	F7841918	7	explosion	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+85E41350				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+8A47693C	Goodwin Comshot 12	4	Schrotflinten	33431399	shotgun	1E4776D5	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+8A47693C	Goodwin Comshot 12	4	Schrotflinten	33431399	shotgun	8A131352	4	kugel	AFC59404	0x00	0	0	0	0	0	-1.0000	4	5/15/25/50	50.0000/25.0000/0.0000/0.0000	20/20/20/20	5/15/25/50	50.0000/25.0000/0.0000/0.0000	20/20/20/20	1
+8A545EC9	Vegetable Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+8CC22E4A				00000000		883C33AE	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+8D6185FC	Bushcraft Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+92B24A47	Club Hammer	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+98E79C22	Chef's Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+9A605B86	Hillinger Boomer	7	Schwere Waffen	992827F7		FF861BF8	7	explosion	4EE33BD6	0x1F	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+9A605B86	Hillinger Boomer	7	Schwere Waffen	992827F7		B9BB2FAC	15	andere	keine	0x02	0	0	0	0	unbekannt	unbekannt	0							1
+9B877501	Vom Feuer VF5	2	Maschinenpistolen	C6E9A5C5	smg	D7DB4EA9	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+9BFBEA47	Mini Football	9	Sonstiges	DCE4BB7D		0B87B775	1	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+9C7767FE	Arras Bullhead	7	Schwere Waffen	992827F7		A59CDF9F	6	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+9FCAD864	Schlamm DRX	1	Pistolen	18D5FA97	pistol	98F5BD6B	4	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+A0F6D6A7	Scorpio Nipper .38	1	Pistolen	18D5FA97	pistol	FB3D888E	4	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+A0F6D6A7	Scorpio Nipper .38	1	Pistolen	18D5FA97	pistol	C06E6970	5	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+A13BCF8E	Assault Rifle	3	Sturmgewehre	39D5C192	rifle	FF44115C	4	kugel	23D20805	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+A13BCF8E	Assault Rifle	3	Sturmgewehre	39D5C192	rifle	65A1B134	4	kugel	1A798EFE	0x00	0	0	0	0	0	-1.0000	3	5/15/35	25.0000/15.0000/5.0000	20/15/10	5/15/35	25.0000/15.0000/5.0000	20/15/10	1
+A17B7528	Survival Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+A2FB1CAE	Gas Can	9	Sonstiges	C715F939		0CAD180E	1	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+A2FB1CAE	Gas Can	9	Sonstiges	C715F939		14C1CC58	3	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+A4360175				00000000		2247648F	11	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+A4C51AAE	Girardi Super400	4	Schrotflinten	33431399	shotgun	76F2A3D5	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+A7C6FE59				00000000		A74F4AAE	0	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+A856495A	Aluminum Bat	0	Nahkampf	D49321D4		8FB6A68F	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+A96D4140	Scorpio Akulus	1	Pistolen	BE5B8969		4F76C14D	4	andere	A6601DDB	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.2000/0.0000/0.0000	25/20/10	5/15/25	0.2000/0.0000/0.0000	25/20/10	1
+AA9A07A0				A00FC1E4	unarmed	F418A71A	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+ACBF3E81	Hillinger M306	6	Scharfschuetzengewehre	39D5C192	rifle	C98844E7	4	kugel	5E270EC8	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+ACED139B				00000000		CAFF62AE	18	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+B0942FB7	Hawk & Little .38	1	Pistolen	BE5B8969		B4DAC418	4	andere	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+B371B958	Vom Feuer VF-G1	3	Sturmgewehre	39D5C192	rifle	FF44115C	4	kugel	23D20805	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+B371B958	Vom Feuer VF-G1	3	Sturmgewehre	39D5C192	rifle	65A1B134	4	kugel	1A798EFE	0x00	0	0	0	0	0	-1.0000	3	5/15/35	25.0000/15.0000/5.0000	20/15/10	5/15/35	25.0000/15.0000/5.0000	20/15/10	1
+B46F4EFE	Girardi ES18	1	Pistolen	18D5FA97	pistol	3BBC84DF	4	kugel	8193A7EC	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	14/8/8	5/15/25	0.0000/0.0000/0.0000	14/8/8	1
+B46F4EFE	Girardi ES18	1	Pistolen	18D5FA97	pistol	BE7C7409	5	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+B6579B91				00000000		506C08D1	7	explosion	keine	0x18	1	1	0	0	unbekannt	unbekannt	0							1
+B6BBBE49				5C4C5883	thrown	E47877F5	7	explosion	4EE33BD6	0x18	1	1	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+B77A8708	Easter Egg	8	Wurfwaffen	DCE4BB7D		0B87B775	1	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+BB98E9A9	EDC Knife	0	Nahkampf	D49321D4		9EC3F361	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+BC06B800				00000000		3BE14A58	1	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+C24E18BF	Frag Grenade	8	Wurfwaffen	5C4C5883	thrown	2A0895AE	7	explosion	4EE33BD6	0x00	0	0	0	0	0	-1.0000	2	15/1e+09	1.0000/0.2000	800/800	5/15	1.0000/0.1000	100/20	1
+C35C9BF1	Volleyball	9	Sonstiges	DCE4BB7D		56D33BB7	1	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+C4E9D4ED	Shrewsbury SMS-01	6	Scharfschuetzengewehre	B7BBD827	sniper	809EA3DD	4	kugel	FC160F9A	0x00	0	0	0	0	0	-1.0000	4	10/20/60/120	1.0000/0.7000/0.3500/0.1000	100/75/34/34	10/20/60/120	1.0000/0.7000/0.3500/0.1000	100/75/34/34	1
+C64CC482	Torque Wrench	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+CA18897A				A00FC1E4	unarmed	F0C8DCE5	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+CD41EFD4	Shovel	0	Nahkampf	D49321D4		43AF7825	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+CEA17E4B				00000000		506C08D1	7	explosion	keine	0x18	1	1	0	0	unbekannt	unbekannt	0							1
+CECD88AB	Arras Flasher	1	Pistolen	18D5FA97	pistol	1DED9204	8	kugel	keine	0x03	0	0	0	0	unbekannt	unbekannt	0							1
+CEF2385B				00000000		E8BE3DDA	17	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+CF339C0D	Hillinger M306 TMR	6	Scharfschuetzengewehre	39D5C192	rifle	C98844E7	4	kugel	5E270EC8	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+D09C7B82				A00FC1E4	unarmed	D437B5AC	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+D1882243	AdB M350	5	Maschinengewehre	A27A4F9F	heavy	4AEB156D	4	explosion	0335A6FD	0x00	0	0	0	0	0	-1.0000	3	15/90/1e+09	1.0000/0.6000/0.2000	800/800/800	5/30/70	1.0000/0.3000/0.1000	100/50/50	1
+D20C3144	AdB FRA	3	Sturmgewehre	39D5C192	rifle	7C50663B	4	kugel	23D20805	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+D39BACD9	Crowbar	0	Nahkampf	D49321D4		0365E128	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+D5B28DE0	Cleaver	0	Nahkampf	D49321D4		28950C71	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+DC972F17	Pipe Wrench	0	Nahkampf	D49321D4		8FB6A68F	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+DD26FA33	Mason & Keen Shortstraw	4	Schrotflinten	33431399	shotgun	01742BA0	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+E33BF980	Shotgun	4	Schrotflinten	33431399	shotgun	1E4776D5	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+E33BF980	Shotgun	4	Schrotflinten	33431399	shotgun	8A131352	4	kugel	AFC59404	0x00	0	0	0	0	0	-1.0000	4	5/15/25/50	50.0000/25.0000/0.0000/0.0000	20/20/20/20	5/15/25/50	50.0000/25.0000/0.0000/0.0000	20/20/20/20	1
+E55C5763				A00FC1E4	unarmed	C4922637	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+E685E32F	Hawk & Little Mediator	6	Scharfschuetzengewehre	39D5C192	rifle	E2661557	4	kugel	5E270EC8	0x00	0	0	0	0	0	-1.0000	3	5/15/35	0.0000/0.0000/0.0000	20/15/10	5/15/35	0.0000/0.0000/0.0000	20/15/10	1
+E7A06CE9				A00FC1E4	unarmed	AB0888A7	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+E8C3DDF6				00000000		266382D2	16	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+E9578D10	Brass Knuckles	0	Nahkampf	D49321D4		625858C0	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+EC26DA4A	Diving Knife	0	Nahkampf	D49321D4		2267EC88	2	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+ED1CDFF9				A00FC1E4	unarmed	6FDDF50A	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+ED6E6008	Machete	0	Nahkampf	D49321D4		28950C71	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+EDDA1BF8	Vom Feuer VF5C	2	Maschinenpistolen	C6E9A5C5	smg	D7DB4EA9	4	kugel	C136448C	0x00	0	0	0	0	0	-1.0000	3	5/15/25	0.0000/0.0000/0.0000	5/5/5	5/15/25	0.0000/0.0000/0.0000	5/5/5	1
+F0C8AEDA				A00FC1E4	unarmed	1D9D5131	2	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+F238661C	Fortune & Son Moreland 850	4	Schrotflinten	33431399	shotgun	892B58A7	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+F238661C	Fortune & Son Moreland 850	4	Schrotflinten	33431399	shotgun	35D5873D	5	kugel	6FECAF45	0x00	0	0	0	0	0	-1.0000	1	0	0.0000	0	0	0.0000	0	1
+F2FB85F4	Goodwin LMG 6	5	Maschinengewehre	A27A4F9F	heavy	1282A261	4	explosion	0335A6FD	0x00	0	0	0	0	0	-1.0000	3	15/90/1e+09	1.0000/0.6000/0.2000	800/800/800	5/30/70	1.0000/0.3000/0.1000	100/50/50	1
+F591E1D5	Coil Shocker	1	Pistolen	29268262		20D27DB6	12	andere	keine	0x00	0	0	0	0	unbekannt	unbekannt	0							1
+F59F9D17	Claw Hammer	0	Nahkampf	D49321D4		BC47C3BA	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+F6A49C8C	Shrewsbury Hobo	4	Schrotflinten	33431399	shotgun	963EC1C6	4	kugel	355266B5	0x00	0	0	0	0	0	-1.0000	2	4/50	0.1000/0.0000	20/10	4/50	0.1000/0.0000	20/10	1
+F6F083A9	Fairview FF-50	6	Scharfschuetzengewehre	B7BBD827	sniper	88F0C898	4	kugel	432559EC	0x00	0	0	0	0	0	-1.0000	1	200	1.0000	100	200	1.0000	100	1
+F9F74865				00000000		9048DFE0	11	andere	keine	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	unbekannt	0							1
+FB1F3128	Shovel	0	Nahkampf	D49321D4		43AF7825	2	andere	BC77FF03	0x00	0	0	0	0	0	0.4000	0	-	-	-	-	-	-	1
+9B1C613C	Binoculars	9	Sonstiges																					0
+A120AF7B	Binoculars	9	Sonstiges																					0
+A6023444	Camera	9	Sonstiges																					0
+CCCA787D	Fishing Rod	9	Sonstiges																					0
+D17E2826	Metal Detector	9	Sonstiges																					0
+EBA4BBDE	Flashlight	9	Sonstiges																					0

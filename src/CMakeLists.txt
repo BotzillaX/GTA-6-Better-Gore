@@ -10,7 +10,7 @@
 #   shvi_add_mod / SIM_ARGS / test - SDK sdk\cmake\ShviMod.cmake:100-103, 140-143, 174-180
 #   VERSION + MOD_VERSION define   - [eigene Loesung] single version source for bauen.ps1 and the log line
 cmake_minimum_required(VERSION 3.24)
-project(better_gore VERSION 0.16.1 LANGUAGES C CXX)
+project(better_gore VERSION 0.24.0 LANGUAGES C CXX)
 
 set(SHVI_SDK_ROOT "D:/VIctory-build/shvi-core-bfb9a3e/src" CACHE PATH "ScriptHook VI source tree (tested: commit bfb9a3e)")
 include(${SHVI_SDK_ROOT}/sdk/cmake/ShviMod.cmake)
@@ -21,5 +21,6 @@ shvi_add_mod(better_gore
   INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}
   DEFINES MOD_VERSION="${PROJECT_VERSION}"
   NO_INSTALL
-  SIM_ARGS --frames 120 --bind-all --expect "better-gore: geladen v" --expect "better-gore: gestartet")
+  SIM_ARGS --frames 120 --bind-all --expect "better-gore: geladen v" --expect "better-gore: gestartet" --expect "staerke-selbsttest: ok"
+           --expect "better-gore: treffer-grenzen: hand=80/40 unterarm=140/70 oberarm=180/90 fuss=100/50 unterschenkel=200/100 oberschenkel=250/125")
 target_compile_options(better_gore PRIVATE /W4)
